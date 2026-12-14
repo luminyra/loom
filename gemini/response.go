@@ -85,7 +85,7 @@ func (API) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) 
 		ModelVersion:  opts.ModelOr(r.Model),
 		ResponseID:    r.ID,
 	}
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func responseParts(parts []loom.Part) []Part {
@@ -182,6 +182,6 @@ func (API) DecodeError(status int, body []byte) *loom.Error {
 // EncodeError renders an error response.
 func (API) EncodeError(e *loom.Error) (int, []byte) {
 	status := loom.StatusOf(e.Kind)
-	b, _ := json.Marshal(ErrorResponse{Error: ErrorBody{Code: status, Message: e.Message, Status: statuses[e.Kind]}})
+	b, _ := wire.Marshal(ErrorResponse{Error: ErrorBody{Code: status, Message: e.Message, Status: statuses[e.Kind]}})
 	return status, b
 }

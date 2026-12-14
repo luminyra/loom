@@ -1,0 +1,14 @@
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Checking the ","thought":true}]},"index":0}],"modelVersion":"client-model","responseId":"msg_01S"}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"weather.","thought":true}]},"index":0}],"modelVersion":"client-model","responseId":"msg_01S"}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"","thought":true,"thoughtSignature":"loom1:anthropic:EqQBCkYIBRgCKkC="}]},"index":0}],"modelVersion":"client-model","responseId":"msg_01S"}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"It's sunny"}]},"index":0}],"modelVersion":"client-model","responseId":"msg_01S"}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":", 18°C."}]},"index":0}],"modelVersion":"client-model","responseId":"msg_01S"}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"id":"toolu_01C","name":"get_weather","args":{"city":"Lyon"}}}]},"index":0}],"modelVersion":"client-model","responseId":"msg_01S"}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":""}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":350,"cachedContentTokenCount":200,"candidatesTokenCount":52,"totalTokenCount":402},"modelVersion":"client-model","responseId":"msg_01S"}
+

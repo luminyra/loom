@@ -1,0 +1,34 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "It's 18°C and sunny in Paris."
+          },
+          {
+            "functionCall": {
+              "id": "call_def",
+              "name": "get_weather",
+              "args": {
+                "city": "Lyon"
+              }
+            }
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 350,
+    "cachedContentTokenCount": 200,
+    "candidatesTokenCount": 35,
+    "thoughtsTokenCount": 10,
+    "totalTokenCount": 395
+  },
+  "modelVersion": "client-model",
+  "responseId": "chatcmpl-B9MHDbslfkBeAs8l4bebGdFOJ6PeG"
+}

@@ -99,7 +99,7 @@ func (Messages) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, er
 	if r.StopSequence != "" {
 		w.StopSequence = &r.StopSequence
 	}
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func responseBlocks(parts []loom.Part) []Block {
@@ -178,7 +178,7 @@ func (Messages) DecodeError(status int, body []byte) *loom.Error {
 
 // EncodeError renders an error response. Overloaded is status 529.
 func (Messages) EncodeError(e *loom.Error) (int, []byte) {
-	b, _ := json.Marshal(ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[e.Kind], Message: e.Message}})
+	b, _ := wire.Marshal(ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[e.Kind], Message: e.Message}})
 	status := loom.StatusOf(e.Kind)
 	if e.Kind == loom.ErrorOverloaded {
 		status = 529

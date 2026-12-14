@@ -33,12 +33,12 @@ type System struct {
 // IsZero reports an empty system prompt.
 func (s System) IsZero() bool { return s.Text == "" && s.Blocks == nil }
 
-// MarshalJSON writes a string, or the blocks when there are any.
-func (s System) MarshalJSON() ([]byte, error) {
+// MarshalJSONTo writes a string, or the blocks when there are any.
+func (s System) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if s.Blocks != nil {
-		return json.Marshal(s.Blocks)
+		return json.MarshalEncode(enc, s.Blocks)
 	}
-	return json.Marshal(s.Text)
+	return json.MarshalEncode(enc, s.Text)
 }
 
 // UnmarshalJSON reads a string or an array of blocks.
@@ -66,12 +66,12 @@ type Content struct {
 	Blocks []Block
 }
 
-// MarshalJSON writes a string, or the blocks when there are any.
-func (c Content) MarshalJSON() ([]byte, error) {
+// MarshalJSONTo writes a string, or the blocks when there are any.
+func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if c.Blocks != nil {
-		return json.Marshal(c.Blocks)
+		return json.MarshalEncode(enc, c.Blocks)
 	}
-	return json.Marshal(c.Text)
+	return json.MarshalEncode(enc, c.Text)
 }
 
 // UnmarshalJSON reads a string or an array of blocks.

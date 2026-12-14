@@ -56,12 +56,12 @@ type Content struct {
 // IsZero reports empty content.
 func (c Content) IsZero() bool { return c.Text == "" && c.Parts == nil }
 
-// MarshalJSON writes a string, or the parts when there are any.
-func (c Content) MarshalJSON() ([]byte, error) {
+// MarshalJSONTo writes a string, or the parts when there are any.
+func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if c.Parts != nil {
-		return json.Marshal(c.Parts)
+		return json.MarshalEncode(enc, c.Parts)
 	}
-	return json.Marshal(c.Text)
+	return json.MarshalEncode(enc, c.Text)
 }
 
 // UnmarshalJSON reads a string, an array of parts or null.

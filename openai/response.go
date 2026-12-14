@@ -121,7 +121,7 @@ func (Chat) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error)
 		Choices: []Choice{{Message: m, FinishReason: encodeFinish(r.Stop)}},
 		Usage:   encodeUsage(r.Usage),
 	}
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func chatID(id string) string {
@@ -195,7 +195,7 @@ func DecodeError(status int, body []byte) *loom.Error {
 
 // EncodeError renders an OpenAI-style error body.
 func EncodeError(e *loom.Error) (int, []byte) {
-	b, _ := json.Marshal(ErrorResponse{Error: errorBody(e)})
+	b, _ := wire.Marshal(ErrorResponse{Error: errorBody(e)})
 	return loom.StatusOf(e.Kind), b
 }
 

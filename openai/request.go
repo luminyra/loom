@@ -214,7 +214,7 @@ func (c Chat) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error)
 		w.StreamOptions = &StreamOptions{IncludeUsage: true}
 	}
 	if len(r.Stop) > 0 {
-		w.Stop, _ = json.Marshal(r.Stop)
+		w.Stop, _ = wire.Marshal(r.Stop)
 	}
 	if rs := r.Reasoning; rs != nil && !rs.Disabled {
 		w.ReasoningEffort = rs.Level()
@@ -243,7 +243,7 @@ func (c Chat) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error)
 		case loom.ToolRequired:
 			w.ToolChoice = jsontext.Value(`"required"`)
 		case loom.ToolNamed:
-			w.ToolChoice, _ = json.Marshal(newNamedChoice(tc.Name))
+			w.ToolChoice, _ = wire.Marshal(newNamedChoice(tc.Name))
 		}
 	}
 	if len(r.System) > 0 {
@@ -286,7 +286,7 @@ func (c Chat) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error)
 		return nil, err
 	}
 	w.Extra = r.Extra.For(name)
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func (c Chat) encodeAssistant(parts []loom.Part, opts *loom.Options) (Message, error) {
@@ -390,7 +390,7 @@ func (Chat) PrepareRequest(body []byte) ([]byte, error) {
 		}
 	}
 	so["include_usage"] = jsontext.Value("true")
-	v, err := json.Marshal(so, json.Deterministic(true))
+	v, err := wire.Marshal(so)
 	if err != nil {
 		return nil, err
 	}

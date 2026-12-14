@@ -184,6 +184,7 @@ type block struct {
 type encoder struct {
 	w       io.Writer
 	model   string
+	id      string
 	started bool
 	closed  bool
 	open    int // IR index of the open block, or -1
@@ -256,18 +257,29 @@ func (e *encoder) start(id, model string) error {
 	}})
 }
 
+// Encode writes the frames for ev. message_start waits for the first event
+// after Start other than usage, so that it carries the input usage when the
+// upstream reports it early.
 func (e *encoder) Encode(ev loom.Event) error {
-	if !e.started && ev.Kind != loom.EventStart {
-		if err := e.start("", ""); err != nil {
+	if ev.Kind == loom.EventStart {
+		if !e.started && e.id == "" {
+			e.id = messageID(ev.ID)
+			if e.model == "" {
+				e.model = ev.Model
+			}
+		}
+		return nil
+	}
+	if ev.Kind == loom.EventUsage {
+		e.usage = ev.Usage
+		return nil
+	}
+	if !e.started {
+		if err := e.start(e.id, ""); err != nil {
 			return err
 		}
 	}
 	switch ev.Kind {
-	case loom.EventStart:
-		if e.started {
-			return nil
-		}
-		return e.start(ev.ID, ev.Model)
 	case loom.EventPartStart:
 		return e.open1(ev.Index, ev.Part, ev)
 	case loom.EventText:
@@ -284,8 +296,6 @@ func (e *encoder) Encode(ev loom.Event) error {
 		if ev.Index == e.open {
 			return e.closeBlock()
 		}
-	case loom.EventUsage:
-		e.usage = ev.Usage
 	case loom.EventStop:
 		e.stop, e.seq = ev.Stop, ev.StopSequence
 	case loom.EventError:
@@ -349,7 +359,7 @@ func (e *encoder) Close() error {
 	}
 	e.closed = true
 	if !e.started {
-		if err := e.start("", ""); err != nil {
+		if err := e.start(e.id, ""); err != nil {
 			return err
 		}
 	}

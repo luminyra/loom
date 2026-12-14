@@ -1,0 +1,101 @@
+{
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "You are a weather assistant."
+      }
+    ]
+  },
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "What's the weather in Paris?"
+        },
+        {
+          "inlineData": {
+            "mimeType": "image/png",
+            "data": "iVBORw0KGgo="
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "text": "The user wants Paris weather.",
+          "thought": true
+        },
+        {
+          "text": "Let me check."
+        },
+        {
+          "functionCall": {
+            "name": "get_weather",
+            "args": {
+              "city": "Paris"
+            }
+          },
+          "thoughtSignature": "CiQBVKhc7sig1"
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "get_weather",
+            "response": {
+              "output": "18°C and sunny"
+            }
+          }
+        },
+        {
+          "text": "And in Lyon?"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "get_weather",
+          "description": "Get the current weather in a city",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "googleSearch": {}
+    }
+  ],
+  "toolConfig": {
+    "functionCallingConfig": {
+      "mode": "AUTO"
+    }
+  },
+  "generationConfig": {
+    "temperature": 0.7,
+    "maxOutputTokens": 4096,
+    "thinkingConfig": {
+      "thinkingBudget": 2048,
+      "includeThoughts": true
+    },
+    "candidateCount": 1
+  }
+}
+

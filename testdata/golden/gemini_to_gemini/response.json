@@ -1,0 +1,39 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "It is sunny.",
+            "thought": true
+          },
+          {
+            "text": "It's 18°C and sunny in Paris."
+          },
+          {
+            "functionCall": {
+              "name": "get_weather",
+              "args": {
+                "city": "Lyon"
+              }
+            },
+            "thoughtSignature": "CiQBVKhc7sig2"
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 350,
+    "cachedContentTokenCount": 200,
+    "candidatesTokenCount": 35,
+    "thoughtsTokenCount": 10,
+    "totalTokenCount": 395
+  },
+  "modelVersion": "gemini-2.5-pro",
+  "responseId": "resp-g1"
+}
+

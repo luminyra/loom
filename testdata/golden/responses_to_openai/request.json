@@ -1,0 +1,72 @@
+{
+  "model": "target-model",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a weather assistant."
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "What's the weather in Paris?"
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgo=",
+            "detail": "auto"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "Let me check.",
+      "tool_calls": [
+        {
+          "id": "call_abc",
+          "type": "function",
+          "function": {
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "18°C and sunny",
+      "tool_call_id": "call_abc"
+    },
+    {
+      "role": "user",
+      "content": "And in Lyon?"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_weather",
+        "description": "Get the current weather in a city",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        },
+        "strict": false
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "max_completion_tokens": 4096,
+  "reasoning_effort": "medium"
+}

@@ -1,0 +1,38 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "It is sunny.",
+            "thought": true,
+            "thoughtSignature": "loom1:anthropic:EqQBCkYIBRgCKkB="
+          },
+          {
+            "text": "It's 18°C and sunny in Paris."
+          },
+          {
+            "functionCall": {
+              "id": "toolu_01B",
+              "name": "get_weather",
+              "args": {
+                "city": "Lyon"
+              }
+            }
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 350,
+    "cachedContentTokenCount": 200,
+    "candidatesTokenCount": 45,
+    "totalTokenCount": 395
+  },
+  "modelVersion": "client-model",
+  "responseId": "msg_01XFDUDYJgAACzvnptvVoYEL"
+}

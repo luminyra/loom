@@ -140,7 +140,7 @@ func (API) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) 
 		}
 	}
 	flush()
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func messageItem(id, status string, parts []Part) Item {

@@ -1,0 +1,41 @@
+{
+  "id": "chatcmpl-B9MHDbslfkBeAs8l4bebGdFOJ6PeG",
+  "object": "response",
+  "created_at": 0,
+  "status": "completed",
+  "model": "client-model",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_2gpmji7xyotg4",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "It's 18°C and sunny in Paris.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_2gpvyl0hgxg71",
+      "status": "completed",
+      "call_id": "call_def",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Lyon\"}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 350,
+    "input_tokens_details": {
+      "cached_tokens": 200
+    },
+    "output_tokens": 45,
+    "output_tokens_details": {
+      "reasoning_tokens": 10
+    },
+    "total_tokens": 395
+  }
+}

@@ -76,7 +76,7 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 		if extra == nil {
 			extra = map[string]jsontext.Value{}
 		}
-		extra[serverToolsKey], _ = json.Marshal(server)
+		extra[serverToolsKey], _ = wire.Marshal(server)
 	}
 	if len(extra) > 0 {
 		r.Extra = loom.Extra{Dialect: name, Members: extra}
@@ -304,7 +304,7 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 		case loom.ToolRequired:
 			w.ToolChoice = jsontext.Value(`"required"`)
 		case loom.ToolNamed:
-			w.ToolChoice, _ = json.Marshal(struct {
+			w.ToolChoice, _ = wire.Marshal(struct {
 				Type string `json:"type"`
 				Name string `json:"name"`
 			}{"function", tc.Name})
@@ -345,7 +345,7 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 			w.Extra[k] = v
 		}
 	}
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func encodeMessage(m loom.Message, opts *loom.Options) ([]Item, error) {
@@ -402,13 +402,13 @@ func encodeMessage(m loom.Message, opts *loom.Options) ([]Item, error) {
 			if len(res.Content) == 1 {
 				s = res.Content[0].Text
 			}
-			out, _ = json.Marshal(s)
+			out, _ = wire.Marshal(s)
 		} else {
 			parts, err := encodeContent(res.Content, opts)
 			if err != nil {
 				return nil, err
 			}
-			out, _ = json.Marshal(parts)
+			out, _ = wire.Marshal(parts)
 		}
 		items = append(items, Item{Type: "function_call_output", CallID: res.CallID, Output: out})
 	}

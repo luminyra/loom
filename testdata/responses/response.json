@@ -1,0 +1,55 @@
+{
+  "id": "resp_67cb",
+  "object": "response",
+  "created_at": 1741476542,
+  "status": "completed",
+  "model": "gpt-5-2025-08-07",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_2",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "It is sunny."
+        }
+      ],
+      "encrypted_content": "gAAAAABenc2"
+    },
+    {
+      "type": "message",
+      "id": "msg_67cb",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "It's 18°C and sunny in Paris.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_def",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Lyon\"}",
+      "status": "completed"
+    }
+  ],
+  "usage": {
+    "input_tokens": 350,
+    "input_tokens_details": {
+      "cached_tokens": 200
+    },
+    "output_tokens": 45,
+    "output_tokens_details": {
+      "reasoning_tokens": 10
+    },
+    "total_tokens": 395
+  },
+  "incomplete_details": null,
+  "error": null,
+  "parallel_tool_calls": true
+}

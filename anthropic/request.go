@@ -88,7 +88,7 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 		if extra == nil {
 			extra = map[string]jsontext.Value{}
 		}
-		extra[serverToolsKey], _ = json.Marshal(server)
+		extra[serverToolsKey], _ = wire.Marshal(server)
 	}
 	if len(extra) > 0 {
 		r.Extra = loom.Extra{Dialect: name, Members: extra}
@@ -273,6 +273,15 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 			resultsFirst(w.Messages[i].Content.Blocks)
 		}
 	}
+	if w.Thinking != nil && w.Thinking.Type == "enabled" && !signedToolLoop(w.Messages) {
+		// Anthropic rejects thinking when the assistant turn that called
+		// the tools lost its signed thinking, as history from another
+		// model or client has.
+		if err := opts.Lose("thinking without signed history"); err != nil {
+			return nil, err
+		}
+		w.Thinking = nil
+	}
 	if err := opts.LoseExtra(name, r.Extra); err != nil {
 		return nil, err
 	}
@@ -289,7 +298,7 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 			w.Extra[k] = v
 		}
 	}
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 // resultsFirst moves tool results ahead of the other blocks, keeping order.
@@ -378,7 +387,7 @@ func objectArgs(v jsontext.Value) jsontext.Value {
 	if len(v) == 0 {
 		return jsontext.Value("{}")
 	}
-	b, _ := json.Marshal(map[string]jsontext.Value{"value": v})
+	b, _ := wire.Marshal(map[string]jsontext.Value{"value": v})
 	return b
 }
 
@@ -398,3 +407,24 @@ func toolID(id string) string {
 
 // PrepareRequest returns body unchanged.
 func (Messages) PrepareRequest(body []byte) ([]byte, error) { return body, nil }
+
+// signedToolLoop reports whether the last assistant message, when it calls
+// tools, starts with a thinking block, as Anthropic requires with thinking
+// enabled.
+func signedToolLoop(msgs []Message) bool {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		blocks := msgs[i].Content.Blocks
+		calls := false
+		for _, b := range blocks {
+			calls = calls || b.Type == "tool_use"
+		}
+		if !calls {
+			return true
+		}
+		return blocks[0].Type == "thinking" || blocks[0].Type == "redacted_thinking"
+	}
+	return true
+}

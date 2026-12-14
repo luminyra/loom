@@ -36,12 +36,12 @@ type Input struct {
 // IsZero reports empty input.
 func (in Input) IsZero() bool { return in.Text == "" && in.Items == nil }
 
-// MarshalJSON writes a string, or the items when there are any.
-func (in Input) MarshalJSON() ([]byte, error) {
+// MarshalJSONTo writes a string, or the items when there are any.
+func (in Input) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if in.Items != nil {
-		return json.Marshal(in.Items)
+		return json.MarshalEncode(enc, in.Items)
 	}
-	return json.Marshal(in.Text)
+	return json.MarshalEncode(enc, in.Text)
 }
 
 // UnmarshalJSON reads a string or a list of items.
@@ -85,12 +85,12 @@ type Content struct {
 // IsZero reports content that is neither text nor a list.
 func (c Content) IsZero() bool { return c.Text == "" && c.Parts == nil }
 
-// MarshalJSON writes a string, or the parts when there is a list.
-func (c Content) MarshalJSON() ([]byte, error) {
+// MarshalJSONTo writes a string, or the parts when there is a list.
+func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if c.Parts != nil {
-		return json.Marshal(c.Parts)
+		return json.MarshalEncode(enc, c.Parts)
 	}
-	return json.Marshal(c.Text)
+	return json.MarshalEncode(enc, c.Text)
 }
 
 // UnmarshalJSON reads a string or a list of parts.

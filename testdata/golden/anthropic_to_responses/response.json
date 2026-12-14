@@ -1,0 +1,52 @@
+{
+  "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+  "object": "response",
+  "created_at": 0,
+  "status": "completed",
+  "model": "client-model",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_286rlz5g5x0p1",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "It is sunny."
+        }
+      ],
+      "encrypted_content": "loom1:anthropic:EqQBCkYIBRgCKkB="
+    },
+    {
+      "type": "message",
+      "id": "msg_286i6wcwnody4",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "It's 18°C and sunny in Paris.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "id": "fc_287ag4qj6ea6v",
+      "status": "completed",
+      "call_id": "toolu_01B",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Lyon\"}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 350,
+    "input_tokens_details": {
+      "cached_tokens": 200
+    },
+    "output_tokens": 45,
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "total_tokens": 395
+  }
+}

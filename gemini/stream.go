@@ -107,15 +107,19 @@ func (d *decoder) part(p Part, emit func(loom.Event) error) error {
 		}
 		return emit(loom.Event{Kind: loom.EventPartStop, Index: i})
 	case p.Text != nil || !sig.IsZero():
+		empty := p.Text == nil || *p.Text == ""
+		if empty && sig.IsZero() {
+			return nil
+		}
 		kind, ev := loom.PartText, loom.EventText
-		if p.Thought || (p.Text == nil && d.open != loom.PartText) {
+		if p.Thought {
 			kind, ev = loom.PartThinking, loom.EventThinking
 		}
-		if p.Text != nil && *p.Text == "" && d.open != 0 {
-			kind, ev = d.open, loom.EventText
-			if kind == loom.PartThinking {
-				ev = loom.EventThinking
-			}
+		if empty && d.open != 0 {
+			// A signature alone belongs to the part before it.
+			kind = d.open
+		} else if empty {
+			kind = loom.PartThinking
 		}
 		if d.open != kind {
 			if err := d.closePart(emit); err != nil {
@@ -127,7 +131,7 @@ func (d *decoder) part(p Part, emit func(loom.Event) error) error {
 				return err
 			}
 		}
-		if p.Text != nil && *p.Text != "" {
+		if !empty {
 			if err := emit(loom.Event{Kind: ev, Index: d.index, Text: *p.Text}); err != nil {
 				return err
 			}

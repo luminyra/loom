@@ -1,0 +1,38 @@
+{
+  "id": "resp_67cb",
+  "object": "chat.completion",
+  "created": 0,
+  "model": "client-model",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "It's 18°C and sunny in Paris.",
+        "tool_calls": [
+          {
+            "id": "call_def",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"Lyon\"}"
+            }
+          }
+        ],
+        "reasoning_content": "It is sunny."
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 350,
+    "completion_tokens": 45,
+    "total_tokens": 395,
+    "prompt_tokens_details": {
+      "cached_tokens": 200
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 10
+    }
+  }
+}

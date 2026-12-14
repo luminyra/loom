@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"hash/fnv"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -33,7 +34,7 @@ func Frame(w io.Writer, event string, data []byte) error {
 
 // JSONFrame marshals v and writes it as one event.
 func JSONFrame(w io.Writer, event string, v any) error {
-	data, err := json.Marshal(v)
+	data, err := Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -78,8 +79,16 @@ func Args(v jsontext.Value) jsontext.Value {
 	return v
 }
 
-// ArgsString returns arguments as the JSON string that OpenAI expects.
-func ArgsString(v jsontext.Value) string { return string(Args(v)) }
+// ArgsString returns arguments as the compact JSON string that OpenAI
+// expects.
+func ArgsString(v jsontext.Value) string {
+	v = Args(v)
+	c := slices.Clone(v)
+	if c.Compact() != nil {
+		return string(v)
+	}
+	return string(c)
+}
 
 // ParseArgs turns an OpenAI arguments string into a JSON value. Text that
 // is not valid JSON, as a truncated call may produce, is kept as a JSON
@@ -98,3 +107,6 @@ func ParseArgs(s string) jsontext.Value {
 
 // Flags returns a pointer to b.
 func Ptr[T any](v T) *T { return &v }
+
+// Marshal encodes v with object members in a stable order.
+func Marshal(v any) ([]byte, error) { return json.Marshal(v, json.Deterministic(true)) }

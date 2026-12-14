@@ -111,7 +111,7 @@ func setExtra(extra map[string]jsontext.Value, key string, v any) map[string]jso
 	if extra == nil {
 		extra = map[string]jsontext.Value{}
 	}
-	extra[key], _ = json.Marshal(v)
+	extra[key], _ = wire.Marshal(v)
 	return extra
 }
 
@@ -305,7 +305,7 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 		g.ResponseMimeType != "" || g.ThinkingConfig != nil || len(g.Extra) > 0 {
 		w.GenerationConfig = g
 	}
-	return json.Marshal(&w)
+	return wire.Marshal(&w)
 }
 
 func encodeParts(parts []loom.Part, names map[string]string, model bool, opts *loom.Options) ([]Part, error) {
@@ -380,7 +380,7 @@ func encodeResult(res *loom.ToolResult, opts *loom.Options) (jsontext.Value, err
 	if res.IsError {
 		key = "error"
 	}
-	return json.Marshal(map[string]string{key: s})
+	return wire.Marshal(map[string]string{key: s})
 }
 
 // PrepareRequest returns body unchanged.

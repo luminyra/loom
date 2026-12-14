@@ -1,0 +1,33 @@
+{
+  "id": "resp-g1",
+  "type": "message",
+  "role": "assistant",
+  "model": "client-model",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "It is sunny.",
+      "signature": ""
+    },
+    {
+      "type": "text",
+      "text": "It's 18°C and sunny in Paris."
+    },
+    {
+      "type": "tool_use",
+      "id": "call_em8uvscp3cbd",
+      "name": "get_weather",
+      "input": {
+        "city": "Lyon"
+      }
+    }
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 150,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 200,
+    "output_tokens": 45
+  }
+}
