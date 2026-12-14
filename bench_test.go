@@ -1,0 +1,67 @@
+package loom_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"testing"
+
+	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/anthropic"
+	"github.com/luminyra/loom/openai"
+)
+
+func BenchmarkPeek(b *testing.B) {
+	body := fixture(b, anthropic.Dialect, "request.json")
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := loom.Peek(body); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkPassthroughRequest(b *testing.B) {
+	body := fixture(b, anthropic.Dialect, "request.json")
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := loom.TranslateRequest(body, anthropic.Dialect, anthropic.Dialect, loom.Options{Model: "upstream"}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkTranslateRequest(b *testing.B) {
+	body := fixture(b, anthropic.Dialect, "request.json")
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := loom.TranslateRequest(body, anthropic.Dialect, openai.Dialect, loom.Options{Model: "upstream"}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkPassthroughStream(b *testing.B) {
+	stream := fixture(b, anthropic.Dialect, "stream.sse")
+	b.SetBytes(int64(len(stream)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := loom.TranslateStream(context.Background(), bytes.NewReader(stream), anthropic.Dialect, anthropic.Dialect, io.Discard, loom.Options{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkTranslateStream(b *testing.B) {
+	stream := fixture(b, openai.Dialect, "stream.sse")
+	b.SetBytes(int64(len(stream)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := loom.TranslateStream(context.Background(), bytes.NewReader(stream), openai.Dialect, anthropic.Dialect, io.Discard, loom.Options{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
