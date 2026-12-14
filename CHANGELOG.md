@@ -4,7 +4,17 @@ All notable changes to this project are documented in this file. The format
 is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-15
+
+Released as `v0.2.0`.
+
+### Added
+
+- `Options.Summary` receives a `Summary` of the upstream's answer from `TranslateResponse` and `TranslateStream`: its response ID, model, normalized `Stop` and the provider's raw stop value in `RawStop`, and its usage, for OpenTelemetry's `gen_ai.response.*` attributes. `Response` and `Event` carry the raw value in `RawStop`, set by every dialect's decoders.
+
+## [0.1.0] - 2026-12-14
+
+Released as `v0.1.0`.
 
 ### Added
 
@@ -16,4 +26,3 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Options.Loss` reports features the target dialect cannot express, `Strict` rejects them with `ErrLossy`, and stateful Responses requests fail with `ErrStateful`.
 - `Error`, `ErrorKind`, `KindOf` and `StatusOf` map provider error bodies and status codes between dialects.
 - `Options.Model` is honored on passthrough: `TranslateResponse` and `TranslateStream` name the client's model in same-dialect responses and stream events (OpenAI Chat `model`, Responses `response.model`, Anthropic `message_start`, Gemini `modelVersion`), splicing only that member. `RewriteResponseModel` and the `ModelRewriter` interface expose the rewrite.
-- `Options.Summary` receives a `Summary` of the upstream's answer from `TranslateResponse` and `TranslateStream`: its response ID, model, normalized `Stop` and the provider's raw stop value in `RawStop`, and its usage, for OpenTelemetry's `gen_ai.response.*` attributes. `Response` and `Event` carry the raw value in `RawStop`, set by every dialect's decoders.
