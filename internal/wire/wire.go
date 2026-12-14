@@ -106,7 +106,9 @@ func ParseArgs(s string) jsontext.Value {
 }
 
 // Flags returns a pointer to b.
-func Ptr[T any](v T) *T { return &v }
+//
+//go:fix inline
+func Ptr[T any](v T) *T { return new(v) }
 
 // Marshal encodes v with object members in a stable order.
 func Marshal(v any) ([]byte, error) { return json.Marshal(v, json.Deterministic(true)) }

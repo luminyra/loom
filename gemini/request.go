@@ -226,9 +226,9 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 	}
 	if rs := r.Reasoning; rs != nil {
 		if rs.Disabled {
-			g.ThinkingConfig = &ThinkingConfig{ThinkingBudget: wire.Ptr(0)}
+			g.ThinkingConfig = &ThinkingConfig{ThinkingBudget: new(0)}
 		} else {
-			g.ThinkingConfig = &ThinkingConfig{ThinkingBudget: wire.Ptr(rs.Budget()), IncludeThoughts: true}
+			g.ThinkingConfig = &ThinkingConfig{ThinkingBudget: new(rs.Budget()), IncludeThoughts: true}
 		}
 	}
 	if len(r.System) > 0 {

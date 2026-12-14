@@ -3,6 +3,7 @@ package anthropic
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"slices"
 	"strings"
 
 	"github.com/luminyra/loom"
@@ -65,7 +66,7 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 			r.ToolChoice = &loom.ToolChoice{Mode: loom.ToolNamed, Name: tc.Name}
 		}
 		if tc.DisableParallelToolUse {
-			r.ParallelToolCalls = wire.Ptr(false)
+			r.ParallelToolCalls = new(false)
 		}
 	}
 	for _, m := range w.Messages {
@@ -412,11 +413,11 @@ func (Messages) PrepareRequest(body []byte) ([]byte, error) { return body, nil }
 // tools, starts with a thinking block, as Anthropic requires with thinking
 // enabled.
 func signedToolLoop(msgs []Message) bool {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role != "assistant" {
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "assistant" {
 			continue
 		}
-		blocks := msgs[i].Content.Blocks
+		blocks := msg.Content.Blocks
 		calls := false
 		for _, b := range blocks {
 			calls = calls || b.Type == "tool_use"

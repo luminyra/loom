@@ -206,8 +206,8 @@ func decodeReasoning(it Item) loom.Part {
 func joinSig(id, enc string) string { return id + "|" + enc }
 
 func splitSig(v string) (id, enc string) {
-	if i := strings.IndexByte(v, '|'); i >= 0 {
-		return v[:i], v[i+1:]
+	if before, after, ok := strings.Cut(v, "|"); ok {
+		return before, after
 	}
 	return "", v
 }
@@ -259,7 +259,7 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 		Stream:            r.Stream,
 		User:              r.User,
 		ParallelToolCalls: r.ParallelToolCalls,
-		Store:             wire.Ptr(false),
+		Store:             new(false),
 		Input:             Input{Items: []Item{}},
 	}
 	if r.TopK != nil {
@@ -293,7 +293,7 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 		if len(params) == 0 {
 			params = jsontext.Value(`{"type":"object","properties":{}}`)
 		}
-		w.Tools = append(w.Tools, Tool{Type: "function", Name: t.Name, Description: t.Description, Parameters: params, Strict: wire.Ptr(t.Strict != nil && *t.Strict)})
+		w.Tools = append(w.Tools, Tool{Type: "function", Name: t.Name, Description: t.Description, Parameters: params, Strict: new(t.Strict != nil && *t.Strict)})
 	}
 	if tc := r.ToolChoice; tc != nil {
 		switch tc.Mode {

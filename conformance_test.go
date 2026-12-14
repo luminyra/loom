@@ -14,7 +14,8 @@ import (
 	"github.com/luminyra/loom/openai"
 )
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 // richRequest uses every feature of the neutral form.
 func richRequest() *loom.Request {
@@ -24,20 +25,20 @@ func richRequest() *loom.Request {
 		Model:       "m",
 		System:      []loom.Part{{Kind: loom.PartText, Text: "sys", Cache: &loom.Cache{TTL: "1h"}}, loom.Text("more"), img(loom.Media{MIMEType: "image/png", Data: "AA=="})},
 		MaxTokens:   0,
-		Temperature: ptr(0.5),
-		TopP:        ptr(0.9),
-		TopK:        ptr(40),
+		Temperature: new(0.5),
+		TopP:        new(0.9),
+		TopK:        new(40),
 		Stop:        []string{"END"},
 		Reasoning:   &loom.Reasoning{Effort: "high"},
 		Format:      &loom.Format{Kind: loom.FormatJSON},
 		Stream:      true,
 		User:        "u1",
 		Tools: []loom.Tool{
-			{Name: "f", Description: "d", Parameters: jsontext.Value(`{"type":"object"}`), Strict: ptr(true), Cache: &loom.Cache{}},
+			{Name: "f", Description: "d", Parameters: jsontext.Value(`{"type":"object"}`), Strict: new(true), Cache: &loom.Cache{}},
 			{Name: "g"},
 		},
 		ToolChoice:        &loom.ToolChoice{Mode: loom.ToolNamed, Name: "f"},
-		ParallelToolCalls: ptr(false),
+		ParallelToolCalls: new(false),
 		Messages: []loom.Message{
 			user(loom.Text("hi"),
 				img(loom.Media{URL: "https://x/y.png", Detail: "low"}),
