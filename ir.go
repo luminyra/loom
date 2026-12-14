@@ -100,6 +100,7 @@ const (
 
 var partNames = [...]string{"", "text", "image", "file", "tool call", "tool result", "thinking", "redacted thinking"}
 
+// String returns the name of the part kind, such as "tool call".
 func (k PartKind) String() string {
 	if int(k) < len(partNames) {
 		return partNames[k]
@@ -303,6 +304,7 @@ const (
 
 var stopNames = [...]string{"", "end", "max tokens", "stop sequence", "tool use", "content filter", "refusal", "pause"}
 
+// String returns the name of the stop reason, such as "max tokens".
 func (s StopReason) String() string {
 	if int(s) < len(stopNames) {
 		return stopNames[s]

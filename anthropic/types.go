@@ -162,7 +162,7 @@ type OutputFormat struct {
 	Schema jsontext.Value `json:"schema,omitzero"`
 }
 
-// Message is a non-streamed response body, and the message of a
+// Response is a non-streamed response body, and the message of a
 // message_start event.
 type Response struct {
 	ID           string  `json:"id"`

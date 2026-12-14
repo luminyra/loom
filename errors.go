@@ -22,7 +22,10 @@ var (
 // LossError reports a dropped feature. It matches [ErrLossy].
 type LossError struct{ Feature string }
 
-func (e *LossError) Error() string        { return "loom: lossy conversion: " + e.Feature }
+// Error describes the feature that the conversion dropped.
+func (e *LossError) Error() string { return "loom: lossy conversion: " + e.Feature }
+
+// Is reports whether target is [ErrLossy].
 func (e *LossError) Is(target error) bool { return target == ErrLossy }
 
 // Malformed wraps err so that it matches [ErrMalformed]. It is for dialect
@@ -68,6 +71,7 @@ const (
 
 var kindNames = [...]string{"server", "invalid request", "authentication", "permission", "not found", "too large", "rate limit", "overloaded", "timeout"}
 
+// String returns the name of the kind, such as "rate limit".
 func (k ErrorKind) String() string {
 	if int(k) < len(kindNames) {
 		return kindNames[k]
@@ -87,6 +91,7 @@ type Error struct {
 	Type string
 }
 
+// Error describes the provider's error response: its kind and message.
 func (e *Error) Error() string {
 	if e.Message == "" {
 		return "loom: provider error: " + e.Kind.String()
