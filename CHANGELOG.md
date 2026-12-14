@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format
+is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
+project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `Peek` reads the model, stream flag, token limit and stateful markers of a request body without decoding it, and `RewriteModel` replaces the model in place.
+- `TranslateRequest`, `TranslateResponse`, `TranslateStream` and `TranslateError` convert bodies between dialects and pass same-dialect traffic through with only the model rewritten. Responses and streams report normalized `Usage` with separate cache read and cache write buckets.
+- Dialects for OpenAI Chat Completions (`openai.Dialect` and `openai.Compat`), the OpenAI Responses API (`responses.Dialect`), the Anthropic Messages API (`anthropic.Dialect`) and the Gemini API (`gemini.Dialect`), covering text, images, documents, tools, reasoning, structured output and streaming.
+- The dialect-neutral `Request`, `Response`, `Message` and `Part` model, with `Signature` envelopes that carry reasoning signatures back to the provider that issued them.
+- `PairToolCalls` repairs tool call histories for providers that require every call to be answered by the next user turn.
+- `Options.Loss` reports features the target dialect cannot express, `Strict` rejects them with `ErrLossy`, and stateful Responses requests fail with `ErrStateful`.
+- `Error`, `ErrorKind`, `KindOf` and `StatusOf` map provider error bodies and status codes between dialects.
