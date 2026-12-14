@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/loom/logo.webp" alt="A walnut hand loom with a striped textile." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/loom/logo-v4.webp" alt="A weaving shuttle wound with red thread." width="96" height="96">
 
 # loom
 
@@ -16,7 +16,7 @@ loom translates LLM API traffic between provider dialects. An AI gateway uses it
 - **Honest about losses.** Features the target cannot express are reported through a callback, or rejected with `Strict`. Requests that need provider-side state fail with `ErrStateful` instead of silently losing context.
 - **Agent-ready.** Tools, reasoning with signatures, images, documents and JSON schema output, with tool call histories repaired for the strict providers.
 
-<p align="center"><img src="https://images.luminyra.dev/luminyra/github/loom/cover.webp" alt="A wooden shuttle rests on a teal, cream and coral textile woven on a small hand loom." width="640"></p>
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/loom/cover-v4.webp" alt="A shuttle weaves separate threads into a patterned cloth." width="640"></p>
 
 ## Contents
 
@@ -40,7 +40,7 @@ loom requires Go 1.27 or later. It depends only on the standard library and `git
 
 ## Getting started
 
-<p align="center"><a href="https://images.luminyra.dev/luminyra/github/loom/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/loom/demo.webp" alt="loom converts an Anthropic Messages request into an OpenAI Chat Completions request." width="760"></a></p>
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/loom/demo-v4.webp"><img src="https://images.luminyra.dev/luminyra/github/loom/demo-v4.webp" alt="loom moves the Anthropic system instruction into the first OpenAI Chat message and remaps the model." width="760"></a></p>
 
 A handler that accepts Anthropic Messages requests and sends them to an OpenAI-compatible provider:
 
