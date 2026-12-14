@@ -30,13 +30,13 @@
     },
     {
       "type": "function_call",
-      "call_id": "call_1xjmql6o1rxg7",
+      "call_id": "call_3cydhcoha1vvp",
       "name": "get_weather",
       "arguments": "{\"city\":\"Paris\"}"
     },
     {
       "type": "function_call_output",
-      "call_id": "call_1xjmql6o1rxg7",
+      "call_id": "call_3cydhcoha1vvp",
       "output": "18°C and sunny"
     },
     {

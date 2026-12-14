@@ -28,7 +28,7 @@
         },
         {
           "type": "tool_use",
-          "id": "call_1xjmql6o1rxg7",
+          "id": "call_3cydhcoha1vvp",
           "name": "get_weather",
           "input": {
             "city": "Paris"
@@ -41,7 +41,7 @@
       "content": [
         {
           "type": "tool_result",
-          "tool_use_id": "call_1xjmql6o1rxg7",
+          "tool_use_id": "call_3cydhcoha1vvp",
           "content": "18°C and sunny"
         },
         {

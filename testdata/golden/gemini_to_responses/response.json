@@ -32,7 +32,7 @@
       "type": "function_call",
       "id": "fc_39ef9ieg6j2ik",
       "status": "completed",
-      "call_id": "call_em8uvscp3cbd",
+      "call_id": "call_ts1vtvhy0ihn",
       "name": "get_weather",
       "arguments": "{\"city\":\"Lyon\"}"
     }

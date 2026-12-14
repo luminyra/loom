@@ -3,6 +3,8 @@ package loom
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"errors"
+	"io"
 
 	"github.com/luminyra/loom/internal/jsonx"
 )
@@ -49,7 +51,8 @@ func Peek(body []byte) (Info, error) {
 		case "max_tokens", "max_completion_tokens", "max_output_tokens":
 			err = scalar(d, func(t jsontext.Token) { info.MaxTokens = intToken(t) })
 		case "previous_response_id", "conversation":
-			err = scalar(d, func(t jsontext.Token) { info.Stateful = info.Stateful || t.Kind() != 'n' })
+			info.Stateful = info.Stateful || d.PeekKind() != 'n'
+			err = d.SkipValue()
 		case "stream_options":
 			err = members(d, func(name string, t jsontext.Token) {
 				if name == "include_usage" {
@@ -71,6 +74,9 @@ func Peek(body []byte) (Info, error) {
 	}
 	if _, err := d.ReadToken(); err != nil {
 		return info, Malformed(err)
+	}
+	if _, err := d.ReadToken(); err != io.EOF {
+		return info, Malformed(errors.New("data after the object"))
 	}
 	return info, nil
 }

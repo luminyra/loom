@@ -11,7 +11,7 @@
         "content": "It's 18°C and sunny in Paris.",
         "tool_calls": [
           {
-            "id": "call_em8uvscp3cbd",
+            "id": "call_ts1vtvhy0ihn",
             "type": "function",
             "function": {
               "name": "get_weather",

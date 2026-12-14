@@ -168,6 +168,7 @@ type encoder struct {
 	tools        map[int]int // part index to tool call index
 	usage        *loom.Usage
 	started      bool
+	stopped      bool
 	closed       bool
 }
 
@@ -229,6 +230,7 @@ func (e *encoder) Encode(ev loom.Event) error {
 		u := ev.Usage
 		e.usage = &u
 	case loom.EventStop:
+		e.stopped = true
 		f := encodeFinish(ev.Stop)
 		return e.chunk(Delta{}, &f)
 	case loom.EventError:
@@ -243,6 +245,17 @@ func (e *encoder) Close() error {
 		return nil
 	}
 	e.closed = true
+	if !e.started {
+		if err := e.start("", "", 0); err != nil {
+			return err
+		}
+	}
+	if !e.stopped {
+		f := encodeFinish(loom.StopEnd)
+		if err := e.chunk(Delta{}, &f); err != nil {
+			return err
+		}
+	}
 	if e.includeUsage && e.usage != nil {
 		if err := wire.JSONFrame(e.w, "", &Chunk{
 			ID: e.id, Object: "chat.completion.chunk", Created: e.created, Model: e.model,

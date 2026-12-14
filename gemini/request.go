@@ -115,7 +115,7 @@ func setExtra(extra map[string]jsontext.Value, key string, v any) map[string]jso
 	return extra
 }
 
-// callID returns a stable ID for the call at part j of content i.
+// callID returns a stable ID for the j-th call of content i.
 func callID(scope string, i, j int, name string) string {
 	return wire.ID("call_", scope, strconv.Itoa(i), strconv.Itoa(j), name)
 }
@@ -124,15 +124,17 @@ func callID(scope string, i, j int, name string) string {
 // within scope. calls tracks call IDs by name for results that have no ID.
 func decodeParts(parts []Part, scope string, i int, calls map[string][]string) []loom.Part {
 	out := make([]loom.Part, 0, len(parts))
-	for j, p := range parts {
+	n := 0 // function calls so far
+	for _, p := range parts {
 		var lp loom.Part
 		switch {
 		case p.FunctionCall != nil:
 			fc := p.FunctionCall
 			id := fc.ID
 			if id == "" {
-				id = callID(scope, i, j, fc.Name)
+				id = callID(scope, i, n, fc.Name)
 			}
+			n++
 			if calls != nil {
 				calls[fc.Name] = append(calls[fc.Name], id)
 			}

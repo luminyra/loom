@@ -15,7 +15,7 @@
     },
     {
       "type": "tool_use",
-      "id": "call_em8uvscp3cbd",
+      "id": "call_ts1vtvhy0ihn",
       "name": "get_weather",
       "input": {
         "city": "Lyon"
