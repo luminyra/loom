@@ -79,19 +79,21 @@ func TestGolden(t *testing.T) {
 				}
 				golden(t, filepath.Join(dir, "request.json"), normalize(req, true))
 
-				resp, usage, err := loom.TranslateResponse(fixture(t, from, "response.json"), from, to, loom.Options{Model: "client-model"})
+				var respSum, streamSum loom.Summary
+				resp, usage, err := loom.TranslateResponse(fixture(t, from, "response.json"), from, to, loom.Options{Model: "client-model", Summary: &respSum})
 				if err != nil {
 					t.Fatalf("response: %v", err)
 				}
 				golden(t, filepath.Join(dir, "response.json"), normalize(resp, true))
 
 				var stream bytes.Buffer
-				streamUsage, err := loom.TranslateStream(context.Background(), bytes.NewReader(fixture(t, from, "stream.sse")), from, to, &stream, loom.Options{Model: "client-model", IncludeUsage: true})
+				streamUsage, err := loom.TranslateStream(context.Background(), bytes.NewReader(fixture(t, from, "stream.sse")), from, to, &stream, loom.Options{Model: "client-model", IncludeUsage: true, Summary: &streamSum})
 				if err != nil {
 					t.Fatalf("stream: %v", err)
 				}
 				golden(t, filepath.Join(dir, "stream.sse"), normalize(stream.Bytes(), false))
 				golden(t, filepath.Join(dir, "usage.txt"), fmt.Appendf(nil, "response %+v\nstream   %+v\n", usage, streamUsage))
+				golden(t, filepath.Join(dir, "summary.txt"), fmt.Appendf(nil, "response %+v\nstream   %+v\n", respSum, streamSum))
 			})
 		}
 	}

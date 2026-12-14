@@ -18,6 +18,9 @@ func (Messages) DecodeResponse(body []byte) (*loom.Response, error) {
 	}
 	r := &loom.Response{ID: w.ID, Model: w.Model, Parts: decodeBlocks(w.Content), Usage: decodeUsage(w.Usage)}
 	r.Stop, r.StopSequence = decodeStop(w.StopReason, w.StopSequence)
+	if w.StopReason != nil {
+		r.RawStop = *w.StopReason
+	}
 	return r, nil
 }
 

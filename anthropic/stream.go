@@ -24,6 +24,7 @@ type decoder struct {
 	usage   loom.Usage
 	stop    loom.StopReason
 	seq     string
+	raw     string
 }
 
 func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
@@ -112,6 +113,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	case "message_delta":
 		if dl := ev.Delta; dl != nil && dl.StopReason != nil {
 			d.stop, d.seq = decodeStop(dl.StopReason, dl.StopSequence)
+			d.raw = *dl.StopReason
 		}
 		if u := ev.Usage; u != nil {
 			next := decodeUsage(*u)
@@ -157,7 +159,7 @@ func (d *decoder) finish(emit func(loom.Event) error) error {
 	if stop == 0 {
 		stop = loom.StopEnd
 	}
-	return emit(loom.Event{Kind: loom.EventStop, Stop: stop, StopSequence: d.seq})
+	return emit(loom.Event{Kind: loom.EventStop, Stop: stop, StopSequence: d.seq, RawStop: d.raw})
 }
 
 func (d *decoder) Close(emit func(loom.Event) error) error {

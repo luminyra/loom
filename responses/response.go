@@ -46,6 +46,10 @@ func decodeResponse(w *Response) *loom.Response {
 		}
 	}
 	r.Stop = decodeStop(w.Status, w.IncompleteDetails, r.Parts, refusal)
+	r.RawStop = w.Status
+	if d := w.IncompleteDetails; w.Status == "incomplete" && d != nil && d.Reason != "" {
+		r.RawStop = d.Reason
+	}
 	return r
 }
 

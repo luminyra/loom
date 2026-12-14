@@ -84,6 +84,10 @@ type Options struct {
 	// it returns an error, encoding stops with that error. Nil drops
 	// silently; [Strict] fails instead.
 	Loss func(feature string) error
+	// Summary, when not nil, receives the upstream's response ID, model,
+	// stop reason and usage from [TranslateResponse] and [TranslateStream],
+	// for logs and traces. Other functions ignore it.
+	Summary *Summary
 }
 
 // Strict is a [Options.Loss] function that fails with an error matching
@@ -139,7 +143,8 @@ const (
 	EventPartStop
 	// EventUsage reports the token counts so far, in Usage.
 	EventUsage
-	// EventStop reports why the model stopped, in Stop and StopSequence.
+	// EventStop reports why the model stopped, in Stop, StopSequence and
+	// RawStop.
 	EventStop
 	// EventError reports an error after the stream started, in Err.
 	EventError
@@ -159,6 +164,7 @@ type Event struct {
 	Usage        Usage
 	Stop         StopReason
 	StopSequence string
+	RawStop      string
 	Err          *Error
 }
 

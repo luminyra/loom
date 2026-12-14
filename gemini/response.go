@@ -20,13 +20,13 @@ func (API) DecodeResponse(body []byte) (*loom.Response, error) {
 	if len(w.Candidates) == 0 {
 		r.Stop = loom.StopEnd
 		if w.PromptFeedback != nil && w.PromptFeedback.BlockReason != "" {
-			r.Stop = loom.StopContentFilter
+			r.Stop, r.RawStop = loom.StopContentFilter, w.PromptFeedback.BlockReason
 		}
 		return r, nil
 	}
 	c := w.Candidates[0]
 	r.Parts = decodeParts(c.Content.Parts, w.ResponseID, 0, nil)
-	r.Stop = decodeFinish(c.FinishReason, r.Parts)
+	r.Stop, r.RawStop = decodeFinish(c.FinishReason, r.Parts), c.FinishReason
 	return r, nil
 }
 

@@ -32,13 +32,58 @@ func TranslateRequest(body []byte, from, to Dialect, opts Options) ([]byte, erro
 	return to.EncodeRequest(req, &opts)
 }
 
+// Summary describes the upstream's answer, as the gen_ai.response
+// attributes of OpenTelemetry describe it: who answered, under which ID,
+// why it stopped and what it cost. It is read before [Options.Model]
+// renames the model, so Model is the upstream's own.
+type Summary struct {
+	// ID is the upstream's response ID, such as "chatcmpl-..." or
+	// "msg_...". Gemini's is its responseId.
+	ID string
+	// Model is the model that answered, such as a dated snapshot of the
+	// model asked for. Gemini's is its modelVersion.
+	Model string
+	// Stop is why the model stopped, the same for every dialect.
+	Stop StopReason
+	// RawStop is the provider's own value behind Stop, such as "length",
+	// "end_turn" or "MAX_TOKENS". It is empty when the upstream named none,
+	// such as a stream that ended without one.
+	RawStop string
+	// Usage is the token counts, as also returned.
+	Usage Usage
+}
+
+func (s *Summary) set(r *Response) {
+	*s = Summary{ID: r.ID, Model: r.Model, Stop: r.Stop, RawStop: r.RawStop, Usage: r.Usage}
+}
+
+// observe updates s with one stream event.
+func (s *Summary) observe(e Event) {
+	switch e.Kind {
+	case EventStart:
+		s.ID, s.Model = e.ID, e.Model
+	case EventStop:
+		s.Stop, s.RawStop = e.Stop, e.RawStop
+	case EventUsage:
+		s.Usage = e.Usage
+	}
+}
+
 // TranslateResponse turns a non-streamed response body of dialect from (the
 // upstream's) into one of dialect to (the client's), and returns its usage.
 // Between the same dialect the body passes through unchanged, except for
-// the model it names when opts.Model is set.
+// the model it names when opts.Model is set; filling [Options.Summary]
+// then costs a decode of the body.
 func TranslateResponse(body []byte, from, to Dialect, opts Options) ([]byte, Usage, error) {
 	if Same(from, to) {
 		u, err := from.ResponseUsage(body)
+		if opts.Summary != nil {
+			*opts.Summary = Summary{}
+			if r, derr := from.DecodeResponse(body); derr == nil {
+				opts.Summary.set(r)
+			}
+			opts.Summary.Usage = u
+		}
 		if err == nil && opts.Model != "" {
 			body, err = RewriteResponseModel(to, body, opts.Model)
 		}
@@ -46,7 +91,13 @@ func TranslateResponse(body []byte, from, to Dialect, opts Options) ([]byte, Usa
 	}
 	resp, err := from.DecodeResponse(body)
 	if err != nil {
+		if opts.Summary != nil {
+			*opts.Summary = Summary{}
+		}
 		return nil, Usage{}, err
+	}
+	if opts.Summary != nil {
+		opts.Summary.set(resp)
 	}
 	out, err := to.EncodeResponse(resp, &opts)
 	return out, resp.Usage, err
@@ -72,7 +123,7 @@ type passer interface {
 // from r and writes it to w as one of dialect to (the client's), flushing w
 // after each upstream event when w has a Flush method, as an
 // http.ResponseWriter does. It returns the usage the stream reported, also
-// when it fails part way.
+// when it fails part way, and fills [Options.Summary] with what it saw.
 //
 // Between the same dialect the events pass through as they are, except for
 // the model they name when opts.Model is set, and are decoded only to read
@@ -82,10 +133,17 @@ type passer interface {
 // close r, as canceling an HTTP request does.
 func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Writer, opts Options) (Usage, error) {
 	var usage Usage
+	sum := opts.Summary
+	if sum != nil {
+		*sum = Summary{}
+	}
 	track := func(next func(Event) error) func(Event) error {
 		return func(e Event) error {
 			if e.Kind == EventUsage {
 				usage = e.Usage
+			}
+			if sum != nil {
+				sum.observe(e)
 			}
 			return next(e)
 		}

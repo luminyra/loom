@@ -71,6 +71,24 @@ func ExampleTranslateStream() {
 	// event: message_stop
 }
 
+// Read who answered and why it stopped, for a trace span's gen_ai.response
+// attributes. The model is the upstream's, not the alias the client sees.
+func ExampleSummary() {
+	body := []byte(`{"id":"chatcmpl-7","model":"deepseek-chat-v3","choices":[{"index":0,
+		"message":{"role":"assistant","content":"Hi"},"finish_reason":"length"}],
+		"usage":{"prompt_tokens":9,"completion_tokens":1}}`)
+	var sum loom.Summary
+	_, _, err := loom.TranslateResponse(body, openai.Compat, anthropic.Dialect, loom.Options{Model: "claude-sonnet-4-5", Summary: &sum})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(sum.ID, sum.Model)
+	fmt.Println(sum.Stop, "/", sum.RawStop)
+	// Output:
+	// chatcmpl-7 deepseek-chat-v3
+	// max tokens / length
+}
+
 // Translate an upstream error so that the client's SDK understands it.
 func ExampleTranslateError() {
 	status, body := loom.TranslateError(429,

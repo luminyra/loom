@@ -15,7 +15,8 @@
 // call streams, picks an upstream, and calls [TranslateRequest]. It then
 // passes the upstream's answer through [TranslateResponse],
 // [TranslateStream] or [TranslateError], which also report the normalized
-// [Usage] to bill.
+// [Usage] to bill and, through [Options.Summary], the upstream's response
+// ID, model and stop reason to trace.
 //
 // When client and upstream speak the same dialect, the body passes through
 // untouched apart from the model name, so provider features loom does not

@@ -1,0 +1,2 @@
+response {ID:msg_01XFDUDYJgAACzvnptvVoYEL Model:claude-sonnet-4-5-20250929 Stop:tool use RawStop:tool_use Usage:{Input:120 CacheRead:200 CacheWrite5m:30 CacheWrite1h:0 Output:45 Reasoning:0}}
+stream   {ID:msg_01S Model:claude-sonnet-4-5-20250929 Stop:tool use RawStop:tool_use Usage:{Input:120 CacheRead:200 CacheWrite5m:30 CacheWrite1h:0 Output:52 Reasoning:0}}

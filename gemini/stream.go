@@ -25,6 +25,7 @@ type decoder struct {
 	calls    int
 	sawCall  bool
 	finish   string
+	raw      string
 	id       string
 	finished bool
 }
@@ -56,10 +57,10 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			}
 		}
 		if c.FinishReason != "" {
-			d.finish = c.FinishReason
+			d.finish, d.raw = c.FinishReason, c.FinishReason
 		}
 	} else if w.PromptFeedback != nil && w.PromptFeedback.BlockReason != "" {
-		d.finish = "SAFETY"
+		d.finish, d.raw = "SAFETY", w.PromptFeedback.BlockReason
 	}
 	if w.UsageMetadata != nil {
 		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: decodeUsage(w.UsageMetadata)}); err != nil {
@@ -163,7 +164,7 @@ func (d *decoder) stop(emit func(loom.Event) error) error {
 	if d.sawCall && s == loom.StopEnd {
 		s = loom.StopToolUse
 	}
-	return emit(loom.Event{Kind: loom.EventStop, Stop: s})
+	return emit(loom.Event{Kind: loom.EventStop, Stop: s, RawStop: d.raw})
 }
 
 func (d *decoder) Close(emit func(loom.Event) error) error {

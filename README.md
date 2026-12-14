@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/loom/logo-v4.webp" alt="A weaving shuttle wound with red thread." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/loom/logo.webp" alt="A walnut hand loom with a striped textile." width="96" height="96">
 
 # loom
 
@@ -12,11 +12,11 @@ loom translates LLM API traffic between provider dialects. An AI gateway uses it
 - **Four dialects.** OpenAI Chat Completions (official and compatible providers), the OpenAI Responses API, the Anthropic Messages API and the Gemini API, each in its own package behind one `Dialect` interface.
 - **Passthrough first.** Between the same dialect a body passes through byte for byte with only the model replaced, so features loom does not model keep working.
 - **Cheap routing.** `Peek` reads the model, stream flag and token limit from any request in a few microseconds without decoding the messages.
-- **Streams with usage.** `TranslateStream` converts server-sent events as they arrive, flushes after each one and returns normalized `Usage`, with cache reads and cache writes in separate buckets. OpenAI Chat upstreams are asked for usage automatically.
+- **Streams with usage.** `TranslateStream` converts server-sent events as they arrive, flushes after each one and returns normalized `Usage`, with cache reads and cache writes in separate buckets. OpenAI Chat upstreams are asked for usage automatically. A `Summary` names the upstream's response ID, model and stop reason for traces.
 - **Honest about losses.** Features the target cannot express are reported through a callback, or rejected with `Strict`. Requests that need provider-side state fail with `ErrStateful` instead of silently losing context.
 - **Agent-ready.** Tools, reasoning with signatures, images, documents and JSON schema output, with tool call histories repaired for the strict providers.
 
-<p align="center"><img src="https://images.luminyra.dev/luminyra/github/loom/cover-v4.webp" alt="A shuttle weaves separate threads into a patterned cloth." width="640"></p>
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/loom/cover.webp" alt="A wooden shuttle rests on a teal, cream and coral textile woven on a small hand loom." width="640"></p>
 
 ## Contents
 
@@ -40,7 +40,7 @@ loom requires Go 1.27 or later. It depends only on the standard library and `git
 
 ## Getting started
 
-<p align="center"><a href="https://images.luminyra.dev/luminyra/github/loom/demo-v4.webp"><img src="https://images.luminyra.dev/luminyra/github/loom/demo-v4.webp" alt="loom moves the Anthropic system instruction into the first OpenAI Chat message and remaps the model." width="760"></a></p>
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/loom/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/loom/demo.webp" alt="loom converts an Anthropic Messages request into an OpenAI Chat Completions request." width="760"></a></p>
 
 A handler that accepts Anthropic Messages requests and sends them to an OpenAI-compatible provider:
 
@@ -137,6 +137,22 @@ A Responses request with `previous_response_id`, `conversation` or item referenc
 
 `TranslateResponse` and `TranslateStream` return `Usage` in non-overlapping buckets: `Input` is uncached input, `CacheRead`, `CacheWrite5m` and `CacheWrite1h` are the cached parts, and `Output` includes `Reasoning`. `TotalInput` and `Total` add them up. `TranslateStream` returns the usage seen so far when a stream fails part way.
 
+### Trace the answer
+
+Set `Options.Summary` to learn who answered: the upstream's response `ID`, the `Model` it reports (often a dated snapshot, and never the alias that `Options.Model` puts in the client's body), why it stopped as a normalized `Stop` and as the provider's own `RawStop`, and the `Usage`. A stream fills it as events arrive, so it is complete when `TranslateStream` returns, and holds what was seen when the stream fails part way. These map onto OpenTelemetry's `gen_ai.response.id`, `gen_ai.response.model` and `gen_ai.response.finish_reasons`:
+
+```go
+var sum loom.Summary
+usage, err := loom.TranslateStream(ctx, resp.Body, openai.Compat, anthropic.Dialect, w, loom.Options{Model: info.Model, Summary: &sum})
+span.SetAttributes(
+	attribute.String("gen_ai.response.id", sum.ID),
+	attribute.String("gen_ai.response.model", sum.Model),
+	attribute.StringSlice("gen_ai.response.finish_reasons", []string{sum.RawStop}),
+)
+```
+
+`RawStop` is OpenAI Chat's `finish_reason`, Anthropic's `stop_reason`, Gemini's `finishReason` or prompt `blockReason`, and for the Responses API the `incomplete_details.reason` of an incomplete response or else its `status`. It is empty when the upstream named no reason, while `Stop` is then `StopEnd`. A passthrough response is decoded once more to fill the summary.
+
 ### Translate errors
 
 `TranslateError` reads the upstream's error body and status into an `Error` with an `ErrorKind`, and renders it as the client's dialect expects, so its SDK retries rate limits and overloads correctly. `KindOf` and `StatusOf` map between statuses and kinds; overloaded is 529 for Anthropic clients.
@@ -190,7 +206,7 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Choose a dialect | `openai.Dialect`, `openai.Compat`, `responses.Dialect`, `anthropic.Dialect`, `gemini.Dialect`, `Same` |
 | Implement a dialect | `Dialect`, `StreamDecoder`, `StreamEncoder`, `Event`, `EventKind` |
 | Model a conversation | `Request`, `Message`, `Part`, `PartKind`, `Media`, `ToolCall`, `ToolResult`, `Tool`, `ToolChoice`, `Reasoning`, `Format`, `Extra` |
-| Model an answer | `Response`, `StopReason`, `Usage` |
+| Model an answer | `Response`, `StopReason`, `Usage`, `Summary`, `Options.Summary` |
 | Carry signatures | `Signature`, `ParseSignature` |
 | Repair tool histories | `PairToolCalls`, `InterruptedResult` |
 | Map errors | `Error`, `ErrorKind`, `KindOf`, `StatusOf` |

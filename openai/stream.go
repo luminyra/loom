@@ -59,7 +59,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 				return err
 			}
 			d.stopped = true
-			if err := emit(loom.Event{Kind: loom.EventStop, Stop: decodeFinish(*ch.FinishReason)}); err != nil {
+			if err := emit(loom.Event{Kind: loom.EventStop, Stop: decodeFinish(*ch.FinishReason), RawStop: *ch.FinishReason}); err != nil {
 				return err
 			}
 		}

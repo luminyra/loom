@@ -1,0 +1,2 @@
+response {ID:resp-g1 Model:gemini-2.5-pro Stop:tool use RawStop:STOP Usage:{Input:150 CacheRead:200 CacheWrite5m:0 CacheWrite1h:0 Output:45 Reasoning:10}}
+stream   {ID:resp-g2 Model:gemini-2.5-pro Stop:tool use RawStop:STOP Usage:{Input:150 CacheRead:200 CacheWrite5m:0 CacheWrite1h:0 Output:52 Reasoning:10}}

@@ -34,7 +34,7 @@ func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	for _, c := range m.ToolCalls {
 		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: c.ID, Name: c.Function.Name, Args: wire.ParseArgs(c.Function.Arguments)}})
 	}
-	r.Stop = decodeFinish(ch.FinishReason)
+	r.Stop, r.RawStop = decodeFinish(ch.FinishReason), ch.FinishReason
 	if m.Refusal != "" && r.Stop == loom.StopEnd {
 		r.Stop = loom.StopRefusal
 	}

@@ -322,7 +322,11 @@ type Response struct {
 	Parts        []Part
 	Stop         StopReason
 	StopSequence string
-	Usage        Usage
+	// RawStop is the provider's own value behind Stop, such as "length",
+	// "end_turn", "MAX_TOKENS" or a Responses incomplete reason. It is
+	// empty when the response named none. Encoders ignore it.
+	RawStop string
+	Usage   Usage
 }
 
 // Usage counts the tokens of one request in one convention for every

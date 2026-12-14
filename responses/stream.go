@@ -167,7 +167,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: r.Usage}); err != nil {
 			return err
 		}
-		return emit(loom.Event{Kind: loom.EventStop, Stop: r.Stop})
+		return emit(loom.Event{Kind: loom.EventStop, Stop: r.Stop, RawStop: r.RawStop})
 	case "response.failed":
 		msg, code := "response failed", ""
 		if ev.Response != nil && ev.Response.Error != nil {
