@@ -2,7 +2,7 @@
   "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
   "type": "message",
   "role": "assistant",
-  "model": "claude-sonnet-4-5-20250929",
+  "model": "client-model",
   "content": [
     {
       "type": "thinking",

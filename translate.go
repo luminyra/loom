@@ -34,10 +34,14 @@ func TranslateRequest(body []byte, from, to Dialect, opts Options) ([]byte, erro
 
 // TranslateResponse turns a non-streamed response body of dialect from (the
 // upstream's) into one of dialect to (the client's), and returns its usage.
-// Between the same dialect the body passes through unchanged.
+// Between the same dialect the body passes through unchanged, except for
+// the model it names when opts.Model is set.
 func TranslateResponse(body []byte, from, to Dialect, opts Options) ([]byte, Usage, error) {
 	if Same(from, to) {
 		u, err := from.ResponseUsage(body)
+		if err == nil && opts.Model != "" {
+			body, err = RewriteResponseModel(to, body, opts.Model)
+		}
 		return body, u, err
 	}
 	resp, err := from.DecodeResponse(body)
@@ -70,8 +74,9 @@ type passer interface {
 // http.ResponseWriter does. It returns the usage the stream reported, also
 // when it fails part way.
 //
-// Between the same dialect the events pass through as they are, and are
-// decoded only to read the usage. Otherwise a failure to read r is sent to
+// Between the same dialect the events pass through as they are, except for
+// the model they name when opts.Model is set, and are decoded only to read
+// the usage. Otherwise a failure to read r is sent to
 // the client as an error event before the stream ends. TranslateStream stops
 // with ctx's error when ctx ends between events; to interrupt a blocked read,
 // close r, as canceling an HTTP request does.
@@ -91,6 +96,10 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 	if Same(from, to) {
 		emit := track(func(Event) error { return nil })
 		p, _ := to.(passer)
+		rw, _ := to.(ModelRewriter)
+		if opts.Model == "" {
+			rw = nil
+		}
 		for {
 			if err := ctx.Err(); err != nil {
 				return usage, err
@@ -105,6 +114,9 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 			_ = dec.Decode(e, emit) // only the usage is read; the client gets the bytes
 			if p != nil && !p.Pass(e, &opts) {
 				continue
+			}
+			if rw != nil {
+				e = rw.RewriteEventModel(e, opts.Model)
 			}
 			if err := writeEvent(w, e); err != nil {
 				return usage, err

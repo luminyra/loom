@@ -104,13 +104,13 @@ Gemini names the model and streaming in the URL rather than the body. Build the 
 
 ### Pass a request through
 
-When the client and the upstream speak the same dialect, `TranslateRequest` only replaces the model, and `TranslateResponse` and `TranslateStream` copy the bytes while reading the usage:
+When the client and the upstream speak the same dialect, `TranslateRequest` only replaces the model, and `TranslateResponse` and `TranslateStream` copy the bytes while reading the usage. With `Options.Model` set they also name that model in the response, so a client that asked for an alias sees the alias: the `model` of an OpenAI Chat completion and of each chunk, the `model` of a Responses response and of the `response` in its lifecycle events, the `model` of an Anthropic message and of `message_start`, and Gemini's `modelVersion`. Only that member's bytes change:
 
 ```go
 out, err := loom.TranslateRequest(body, responses.Dialect, responses.Dialect, loom.Options{Model: "gpt-5-mini"})
 ```
 
-For OpenAI Chat, a streamed request that does not ask for usage gets `stream_options.include_usage` added, and `TranslateStream` holds back the extra usage chunk unless `Options.IncludeUsage` (from `Info.IncludeUsage`) says the client wanted it. Use `RewriteModel` alone for endpoints loom does not translate.
+For OpenAI Chat, a streamed request that does not ask for usage gets `stream_options.include_usage` added, and `TranslateStream` holds back the extra usage chunk unless `Options.IncludeUsage` (from `Info.IncludeUsage`) says the client wanted it. Use `RewriteModel` alone for endpoints loom does not translate, and `RewriteResponseModel` for a response body alone; dialects implement `ModelRewriter`.
 
 ### Control losses
 
@@ -149,7 +149,7 @@ Streams are decoded into a small set of events: start, part start, text, thinkin
 
 Reasoning signatures are opaque and bound to the provider that issued them. When a signature travels through a client of another dialect, loom wraps it as `loom1:<origin>:<value>`, and unwraps it only when the history goes back to that origin. Gemini function calls without a Gemini signature use Gemini's documented skip value. Gemini calls carry no IDs, so loom derives stable ones from the call's position and name.
 
-On an Apple M4, `Peek` reads a 2 KB request in 3.2 µs, a passthrough request takes 0.4 µs, translating a short Anthropic request to OpenAI takes 11 µs, and a short OpenAI stream translates to Anthropic events in 15 µs.
+On an Apple M4, `Peek` reads a 2 KB request in 3.2 µs, a passthrough request takes 0.4 µs, naming the client's model in a passthrough Anthropic stream adds about 15% to copying it, translating a short Anthropic request to OpenAI takes 11 µs, and a short OpenAI stream translates to Anthropic events in 15 µs.
 
 ## What gets lost
 
@@ -178,6 +178,7 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Task | API |
 | --- | --- |
 | Inspect a request | `Peek`, `Info`, `RewriteModel` |
+| Name the client's model in a response | `Options.Model`, `RewriteResponseModel`, `ModelRewriter` |
 | Translate | `TranslateRequest`, `TranslateResponse`, `TranslateStream`, `TranslateError` |
 | Configure | `Options`, `Strict`, `Options.Lose`, `Options.LoseExtra` |
 | Choose a dialect | `openai.Dialect`, `openai.Compat`, `responses.Dialect`, `anthropic.Dialect`, `gemini.Dialect`, `Same` |

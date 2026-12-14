@@ -33,7 +33,7 @@
     "thoughtsTokenCount": 10,
     "totalTokenCount": 395
   },
-  "modelVersion": "gemini-2.5-pro",
+  "modelVersion": "client-model",
   "responseId": "resp-g1"
 }
 

@@ -15,3 +15,4 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `PairToolCalls` repairs tool call histories for providers that require every call to be answered by the next user turn.
 - `Options.Loss` reports features the target dialect cannot express, `Strict` rejects them with `ErrLossy`, and stateful Responses requests fail with `ErrStateful`.
 - `Error`, `ErrorKind`, `KindOf` and `StatusOf` map provider error bodies and status codes between dialects.
+- `Options.Model` is honored on passthrough: `TranslateResponse` and `TranslateStream` name the client's model in same-dialect responses and stream events (OpenAI Chat `model`, Responses `response.model`, Anthropic `message_start`, Gemini `modelVersion`), splicing only that member. `RewriteResponseModel` and the `ModelRewriter` interface expose the rewrite.

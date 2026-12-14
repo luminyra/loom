@@ -82,6 +82,31 @@ func Set(body []byte, name string, value []byte) ([]byte, error) {
 	return append(out, body[brace+1:]...), nil
 }
 
+// SetPath replaces the value of the member at path, such as
+// ["message", "model"] for a member of a top-level object member, with
+// value. It reports false, and returns body unchanged, when a member on the
+// path is absent or not an object.
+func SetPath(body []byte, value []byte, path ...string) ([]byte, bool, error) {
+	start, end := 0, len(body)
+	for _, name := range path {
+		s, e, ok, err := Member(body[start:end], name)
+		if err != nil {
+			if err == ErrNotObject && start > 0 {
+				return body, false, nil
+			}
+			return body, false, err
+		}
+		if !ok {
+			return body, false, nil
+		}
+		start, end = start+s, start+e
+	}
+	out := make([]byte, 0, len(body)-(end-start)+len(value))
+	out = append(out, body[:start]...)
+	out = append(out, value...)
+	return append(out, body[end:]...), true, nil
+}
+
 // String returns s as a JSON string.
 func String(s string) []byte {
 	b, _ := jsontext.AppendQuote(nil, s)

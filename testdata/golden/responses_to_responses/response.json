@@ -3,7 +3,7 @@
   "object": "response",
   "created_at": 1741476542,
   "status": "completed",
-  "model": "gpt-5-2025-08-07",
+  "model": "client-model",
   "output": [
     {
       "type": "reasoning",

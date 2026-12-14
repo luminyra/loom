@@ -45,11 +45,33 @@ type Dialect interface {
 	EncodeError(e *Error) (status int, body []byte)
 }
 
+// ModelRewriter is implemented by dialects whose responses name the model,
+// so that a response that passes through untranslated can name the model
+// the client asked for rather than the upstream's. The dialects of the
+// sub-packages implement it.
+type ModelRewriter interface {
+	// RewriteResponseModel replaces the model named in a non-streamed
+	// response body. A body that names none is returned unchanged.
+	RewriteResponseModel(body []byte, model string) ([]byte, error)
+	// RewriteEventModel replaces the model named in one stream event,
+	// returning the event unchanged when it names none or cannot be read.
+	RewriteEventModel(e sse.Event, model string) sse.Event
+}
+
+// RewriteResponseModel replaces the model named in a response body of
+// dialect d with model, or returns body unchanged when d does not name one.
+func RewriteResponseModel(d Dialect, body []byte, model string) ([]byte, error) {
+	if r, ok := d.(ModelRewriter); ok && model != "" {
+		return r.RewriteResponseModel(body, model)
+	}
+	return body, nil
+}
+
 // Options tune encoding.
 type Options struct {
 	// Model, when not empty, replaces the model name in the output: the
 	// upstream model in a request, or the model the client asked for in a
-	// response.
+	// response, also one that passes through between the same dialect.
 	Model string
 	// MaxTokens is the output limit for a target that requires one, such as
 	// Anthropic, when the request has none. Zero uses 8192.

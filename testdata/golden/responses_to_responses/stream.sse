@@ -1,8 +1,8 @@
 event: response.created
-data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_S1","object":"response","created_at":0,"status":"in_progress","model":"gpt-5-2025-08-07","output":[],"usage":null}}
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_S1","object":"response","created_at":0,"status":"in_progress","model":"client-model","output":[],"usage":null}}
 
 event: response.in_progress
-data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_S1","object":"response","created_at":0,"status":"in_progress","model":"gpt-5-2025-08-07","output":[],"usage":null}}
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_S1","object":"response","created_at":0,"status":"in_progress","model":"client-model","output":[],"usage":null}}
 
 event: response.output_item.added
 data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"rs_S","summary":[]}}
@@ -62,5 +62,5 @@ event: response.output_item.done
 data: {"type":"response.output_item.done","sequence_number":20,"output_index":2,"item":{"type":"function_call","id":"fc_S","call_id":"call_ghi","name":"get_weather","arguments":"{\"city\": \"Lyon\"}","status":"completed"}}
 
 event: response.completed
-data: {"type":"response.completed","sequence_number":21,"response":{"id":"resp_S1","object":"response","created_at":0,"status":"completed","model":"gpt-5-2025-08-07","output":[{"type":"reasoning","id":"rs_S","summary":[{"type":"summary_text","text":"Checking the weather."}],"encrypted_content":"gAAAAABenc3"},{"type":"message","id":"msg_S","status":"completed","role":"assistant","content":[{"type":"output_text","text":"It's sunny, 18°C.","annotations":[]}]},{"type":"function_call","id":"fc_S","call_id":"call_ghi","name":"get_weather","arguments":"{\"city\": \"Lyon\"}","status":"completed"}],"usage":{"input_tokens":350,"input_tokens_details":{"cached_tokens":200},"output_tokens":52,"output_tokens_details":{"reasoning_tokens":10},"total_tokens":402}}}
+data: {"type":"response.completed","sequence_number":21,"response":{"id":"resp_S1","object":"response","created_at":0,"status":"completed","model":"client-model","output":[{"type":"reasoning","id":"rs_S","summary":[{"type":"summary_text","text":"Checking the weather."}],"encrypted_content":"gAAAAABenc3"},{"type":"message","id":"msg_S","status":"completed","role":"assistant","content":[{"type":"output_text","text":"It's sunny, 18°C.","annotations":[]}]},{"type":"function_call","id":"fc_S","call_id":"call_ghi","name":"get_weather","arguments":"{\"city\": \"Lyon\"}","status":"completed"}],"usage":{"input_tokens":350,"input_tokens_details":{"cached_tokens":200},"output_tokens":52,"output_tokens_details":{"reasoning_tokens":10},"total_tokens":402}}}
 
