@@ -1,0 +1,221 @@
+package responses
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+)
+
+// Request is a Responses request body.
+type Request struct {
+	Model              string                    `json:"model"`
+	Instructions       string                    `json:"instructions,omitzero"`
+	Input              Input                     `json:"input,omitzero"`
+	Tools              []Tool                    `json:"tools,omitzero"`
+	ToolChoice         jsontext.Value            `json:"tool_choice,omitzero"`
+	ParallelToolCalls  *bool                     `json:"parallel_tool_calls,omitzero"`
+	MaxOutputTokens    int                       `json:"max_output_tokens,omitzero"`
+	Temperature        *float64                  `json:"temperature,omitzero"`
+	TopP               *float64                  `json:"top_p,omitzero"`
+	Reasoning          *Reasoning                `json:"reasoning,omitzero"`
+	Text               *TextConfig               `json:"text,omitzero"`
+	Stream             bool                      `json:"stream,omitzero"`
+	Store              *bool                     `json:"store,omitzero"`
+	Include            []string                  `json:"include,omitzero"`
+	User               string                    `json:"user,omitzero"`
+	PreviousResponseID string                    `json:"previous_response_id,omitzero"`
+	Conversation       jsontext.Value            `json:"conversation,omitzero"`
+	Extra              map[string]jsontext.Value `json:",embed"`
+}
+
+// Input is a request's input: a string or a list of items.
+type Input struct {
+	Text  string
+	Items []Item
+}
+
+// IsZero reports empty input.
+func (in Input) IsZero() bool { return in.Text == "" && in.Items == nil }
+
+// MarshalJSON writes a string, or the items when there are any.
+func (in Input) MarshalJSON() ([]byte, error) {
+	if in.Items != nil {
+		return json.Marshal(in.Items)
+	}
+	return json.Marshal(in.Text)
+}
+
+// UnmarshalJSON reads a string or a list of items.
+func (in *Input) UnmarshalJSON(b []byte) error {
+	*in = Input{}
+	switch jsontext.Value(b).Kind() {
+	case 'n':
+		return nil
+	case '"':
+		return json.Unmarshal(b, &in.Text)
+	}
+	in.Items = []Item{}
+	return json.Unmarshal(b, &in.Items)
+}
+
+// Item is an input or output item. Type selects the members that apply; an
+// input message may omit Type.
+type Item struct {
+	Type   string `json:"type,omitzero"`
+	ID     string `json:"id,omitzero"`
+	Status string `json:"status,omitzero"`
+	// message
+	Role    string  `json:"role,omitzero"`
+	Content Content `json:"content,omitzero"`
+	// function_call and function_call_output
+	CallID    string         `json:"call_id,omitzero"`
+	Name      string         `json:"name,omitzero"`
+	Arguments *string        `json:"arguments,omitzero"`
+	Output    jsontext.Value `json:"output,omitzero"`
+	// reasoning
+	Summary          []Part `json:"summary,omitzero"`
+	EncryptedContent string `json:"encrypted_content,omitzero"`
+}
+
+// Content is a message's content: a string or a list of parts.
+type Content struct {
+	Text  string
+	Parts []Part
+}
+
+// IsZero reports content that is neither text nor a list.
+func (c Content) IsZero() bool { return c.Text == "" && c.Parts == nil }
+
+// MarshalJSON writes a string, or the parts when there is a list.
+func (c Content) MarshalJSON() ([]byte, error) {
+	if c.Parts != nil {
+		return json.Marshal(c.Parts)
+	}
+	return json.Marshal(c.Text)
+}
+
+// UnmarshalJSON reads a string or a list of parts.
+func (c *Content) UnmarshalJSON(b []byte) error {
+	*c = Content{}
+	switch jsontext.Value(b).Kind() {
+	case 'n':
+		return nil
+	case '"':
+		return json.Unmarshal(b, &c.Text)
+	}
+	c.Parts = []Part{}
+	return json.Unmarshal(b, &c.Parts)
+}
+
+// Part is a content, summary or output part.
+type Part struct {
+	Type        string           `json:"type"`
+	Text        *string          `json:"text,omitzero"`
+	Refusal     string           `json:"refusal,omitzero"`
+	ImageURL    string           `json:"image_url,omitzero"`
+	FileID      string           `json:"file_id,omitzero"`
+	FileData    string           `json:"file_data,omitzero"`
+	FileURL     string           `json:"file_url,omitzero"`
+	Filename    string           `json:"filename,omitzero"`
+	Detail      string           `json:"detail,omitzero"`
+	Annotations []jsontext.Value `json:"annotations,omitzero"`
+}
+
+func (p Part) text() string {
+	if p.Text == nil {
+		return ""
+	}
+	return *p.Text
+}
+
+// Tool is a function tool, or a built-in tool such as web_search whose
+// other members are kept in Extra.
+type Tool struct {
+	Type        string                    `json:"type"`
+	Name        string                    `json:"name,omitzero"`
+	Description string                    `json:"description,omitzero"`
+	Parameters  jsontext.Value            `json:"parameters,omitzero"`
+	Strict      *bool                     `json:"strict,omitzero"`
+	Extra       map[string]jsontext.Value `json:",embed"`
+}
+
+// Reasoning configures reasoning.
+type Reasoning struct {
+	Effort  string `json:"effort,omitzero"`
+	Summary string `json:"summary,omitzero"`
+}
+
+// TextConfig configures text output.
+type TextConfig struct {
+	Format    *Format `json:"format,omitzero"`
+	Verbosity string  `json:"verbosity,omitzero"`
+}
+
+// Format is the text output format.
+type Format struct {
+	Type        string         `json:"type"`
+	Name        string         `json:"name,omitzero"`
+	Description string         `json:"description,omitzero"`
+	Schema      jsontext.Value `json:"schema,omitzero"`
+	Strict      *bool          `json:"strict,omitzero"`
+}
+
+// Response is a response object, in a response body or a stream event.
+type Response struct {
+	ID                string             `json:"id"`
+	Object            string             `json:"object"`
+	CreatedAt         int64              `json:"created_at"`
+	Status            string             `json:"status"`
+	Model             string             `json:"model"`
+	Output            []Item             `json:"output"`
+	Usage             *Usage             `json:"usage,omitzero"`
+	IncompleteDetails *IncompleteDetails `json:"incomplete_details,omitzero"`
+	Error             *ErrorBody         `json:"error,omitzero"`
+}
+
+// IncompleteDetails says why a response is incomplete.
+type IncompleteDetails struct {
+	Reason string `json:"reason"`
+}
+
+// Usage counts tokens. InputTokens includes cached tokens.
+type Usage struct {
+	InputTokens         int64         `json:"input_tokens"`
+	InputTokensDetails  InputDetails  `json:"input_tokens_details"`
+	OutputTokens        int64         `json:"output_tokens"`
+	OutputTokensDetails OutputDetails `json:"output_tokens_details"`
+	TotalTokens         int64         `json:"total_tokens"`
+}
+
+// InputDetails breaks down input tokens.
+type InputDetails struct {
+	CachedTokens int64 `json:"cached_tokens"`
+}
+
+// OutputDetails breaks down output tokens.
+type OutputDetails struct {
+	ReasoningTokens int64 `json:"reasoning_tokens"`
+}
+
+// StreamEvent is one event of a streamed response.
+type StreamEvent struct {
+	Type           string    `json:"type"`
+	SequenceNumber int       `json:"sequence_number"`
+	Response       *Response `json:"response,omitzero"`
+	OutputIndex    int       `json:"output_index"`
+	ContentIndex   int       `json:"content_index"`
+	SummaryIndex   int       `json:"summary_index"`
+	ItemID         string    `json:"item_id,omitzero"`
+	Item           *Item     `json:"item,omitzero"`
+	Part           *Part     `json:"part,omitzero"`
+	Delta          string    `json:"delta,omitzero"`
+	Text           string    `json:"text,omitzero"`
+	Arguments      string    `json:"arguments,omitzero"`
+	Code           string    `json:"code,omitzero"`
+	Message        string    `json:"message,omitzero"`
+}
+
+// ErrorBody describes the error of a failed response.
+type ErrorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}

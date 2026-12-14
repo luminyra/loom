@@ -1,0 +1,204 @@
+package openai
+
+import (
+	"encoding/json/v2"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/wire"
+)
+
+// DecodeResponse parses a Chat Completions response body. Only the first
+// choice is kept.
+func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
+	var w Completion
+	if err := json.Unmarshal(body, &w); err != nil {
+		return nil, loom.Malformed(err)
+	}
+	r := &loom.Response{ID: w.ID, Model: w.Model, Created: w.Created, Usage: decodeUsage(w.Usage)}
+	if len(w.Choices) == 0 {
+		r.Stop = loom.StopEnd
+		return r, nil
+	}
+	ch := w.Choices[0]
+	m := ch.Message
+	if t := m.ReasoningContent + m.Reasoning; t != "" {
+		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartThinking, Text: t})
+	}
+	r.Parts = append(r.Parts, decodeContent(m.Content)...)
+	if m.Refusal != "" {
+		r.Parts = append(r.Parts, loom.Text(m.Refusal))
+	}
+	for _, c := range m.ToolCalls {
+		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: c.ID, Name: c.Function.Name, Args: wire.ParseArgs(c.Function.Arguments)}})
+	}
+	r.Stop = decodeFinish(ch.FinishReason)
+	if m.Refusal != "" && r.Stop == loom.StopEnd {
+		r.Stop = loom.StopRefusal
+	}
+	return r, nil
+}
+
+func decodeFinish(s string) loom.StopReason {
+	switch s {
+	case "length":
+		return loom.StopMaxTokens
+	case "tool_calls", "function_call":
+		return loom.StopToolUse
+	case "content_filter":
+		return loom.StopContentFilter
+	}
+	return loom.StopEnd
+}
+
+func encodeFinish(s loom.StopReason) string {
+	switch s {
+	case loom.StopMaxTokens:
+		return "length"
+	case loom.StopToolUse:
+		return "tool_calls"
+	case loom.StopContentFilter:
+		return "content_filter"
+	}
+	return "stop"
+}
+
+func decodeUsage(u *Usage) loom.Usage {
+	if u == nil {
+		return loom.Usage{}
+	}
+	out := loom.Usage{Input: u.PromptTokens, Output: u.CompletionTokens}
+	if d := u.PromptTokensDetails; d != nil {
+		out.CacheRead = d.CachedTokens
+		out.CacheWrite5m = d.CacheWriteTokens
+		out.Input = max(0, out.Input-d.CachedTokens-d.CacheWriteTokens)
+	}
+	if d := u.CompletionTokensDetails; d != nil {
+		out.Reasoning = d.ReasoningTokens
+	}
+	return out
+}
+
+func encodeUsage(u loom.Usage) *Usage {
+	out := &Usage{
+		PromptTokens:        u.TotalInput(),
+		CompletionTokens:    u.Output,
+		TotalTokens:         u.Total(),
+		PromptTokensDetails: &PromptDetails{CachedTokens: u.CacheRead},
+	}
+	if u.Reasoning > 0 {
+		out.CompletionTokensDetails = &OutputDetails{ReasoningTokens: u.Reasoning}
+	}
+	return out
+}
+
+// EncodeResponse renders resp as a Chat Completions response body. Thinking
+// becomes the message's reasoning_content.
+func (Chat) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) {
+	m := Message{Role: "assistant"}
+	var text strings.Builder
+	for _, p := range r.Parts {
+		switch p.Kind {
+		case loom.PartText:
+			text.WriteString(p.Text)
+		case loom.PartThinking:
+			m.ReasoningContent += p.Text
+		case loom.PartToolCall:
+			m.ToolCalls = append(m.ToolCalls, ToolCall{ID: p.ToolCall.ID, Type: "function", Function: FunctionCall{Name: p.ToolCall.Name, Arguments: wire.ArgsString(p.ToolCall.Args)}})
+		}
+	}
+	m.Content.Text = text.String()
+	if r.Stop == loom.StopRefusal {
+		m.Refusal, m.Content.Text = m.Content.Text, ""
+	}
+	w := Completion{
+		ID:      chatID(r.ID),
+		Object:  "chat.completion",
+		Created: created(r.Created),
+		Model:   opts.ModelOr(r.Model),
+		Choices: []Choice{{Message: m, FinishReason: encodeFinish(r.Stop)}},
+		Usage:   encodeUsage(r.Usage),
+	}
+	return json.Marshal(&w)
+}
+
+func chatID(id string) string {
+	if id == "" {
+		return wire.ID("chatcmpl-", time.Now().String())
+	}
+	return id
+}
+
+func created(t int64) int64 {
+	if t == 0 {
+		return time.Now().Unix()
+	}
+	return t
+}
+
+// ResponseUsage reads the usage of a response body.
+func (Chat) ResponseUsage(body []byte) (loom.Usage, error) {
+	var w struct {
+		Usage *Usage `json:"usage"`
+	}
+	if err := json.Unmarshal(body, &w); err != nil {
+		return loom.Usage{}, loom.Malformed(err)
+	}
+	return decodeUsage(w.Usage), nil
+}
+
+var errorTypes = map[loom.ErrorKind]string{
+	loom.ErrorServer:         "server_error",
+	loom.ErrorInvalidRequest: "invalid_request_error",
+	loom.ErrorAuthentication: "authentication_error",
+	loom.ErrorPermission:     "permission_error",
+	loom.ErrorNotFound:       "not_found_error",
+	loom.ErrorTooLarge:       "invalid_request_error",
+	loom.ErrorRateLimit:      "rate_limit_error",
+	loom.ErrorOverloaded:     "server_error",
+	loom.ErrorTimeout:        "timeout",
+}
+
+// DecodeError parses an error response.
+func (Chat) DecodeError(status int, body []byte) *loom.Error { return DecodeError(status, body) }
+
+// EncodeError renders an error response.
+func (Chat) EncodeError(e *loom.Error) (int, []byte) { return EncodeError(e) }
+
+// DecodeError parses an OpenAI-style error body, shared by Chat Completions
+// and Responses.
+func DecodeError(status int, body []byte) *loom.Error {
+	e := &loom.Error{Status: status, Kind: loom.KindOf(status)}
+	var w ErrorResponse
+	if json.Unmarshal(body, &w) != nil || w.Error.Message == "" {
+		e.Message = strings.TrimSpace(string(body))
+		if e.Message == "" {
+			e.Message = http.StatusText(status)
+		}
+		return e
+	}
+	e.Message, e.Type = w.Error.Message, w.Error.Type
+	var code string
+	if json.Unmarshal(w.Error.Code, &code) == nil && code != "" {
+		e.Type = code
+	}
+	switch e.Type {
+	case "insufficient_quota", "rate_limit_exceeded":
+		e.Kind = loom.ErrorRateLimit
+	case "context_length_exceeded":
+		e.Kind = loom.ErrorInvalidRequest
+	}
+	return e
+}
+
+// EncodeError renders an OpenAI-style error body.
+func EncodeError(e *loom.Error) (int, []byte) {
+	b, _ := json.Marshal(ErrorResponse{Error: errorBody(e)})
+	return loom.StatusOf(e.Kind), b
+}
+
+func errorBody(e *loom.Error) ErrorBody {
+	return ErrorBody{Message: e.Message, Type: errorTypes[e.Kind]}
+}
