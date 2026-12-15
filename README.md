@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/loom/logo-v4.webp" alt="A weaving shuttle wound with red thread." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/loom/logo-v5.webp" alt="A wooden loom weaving a coral cloth." width="96" height="96">
 
 # loom
 
