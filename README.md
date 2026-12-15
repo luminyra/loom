@@ -18,7 +18,7 @@ loom translates LLM API traffic between provider dialects. An AI gateway uses it
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/loom/cover-v4.webp" alt="A shuttle weaves separate threads into a patterned cloth." width="640"></p>
 
-Stream decoding requires a terminal signal. Chat Completions uses `[DONE]`, Messages uses `message_stop`, Responses uses completed or incomplete, and Gemini uses a finish or block reason. Early EOF returns `loom.ErrTruncated`, including on passthrough. An upstream error is forwarded and returned as `*loom.Error` without a success terminator. Usage observed so far is retained.
+Stream decoding requires a terminal signal. Chat Completions accepts a non-empty finish_reason for choice zero or `[DONE]`, Messages uses `message_stop`, Responses uses completed or incomplete, and Gemini uses a finish or block reason. Early EOF sends a terminal error event and returns `loom.ErrTruncated`, including on passthrough. An upstream error is forwarded and returned as `*loom.Error` without a success terminator. Usage observed so far is retained.
 
 ## Contents
 

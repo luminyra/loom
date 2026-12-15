@@ -63,7 +63,7 @@ func TestStreamPassthrough(t *testing.T) {
 	if _, err := loom.TranslateStream(context.Background(), strings.NewReader("data: a\ndata: b\n\ndata: {bad\n\n"), anthropic.Dialect, anthropic.Dialect, &out, loom.Options{}); !errors.Is(err, loom.ErrTruncated) {
 		t.Fatal(err)
 	}
-	if out.String() != "data: a\ndata: b\n\ndata: {bad\n\n" {
+	if !strings.HasPrefix(out.String(), "data: a\ndata: b\n\ndata: {bad\n\nevent: error") {
 		t.Errorf("got %q", out.String())
 	}
 }
@@ -219,7 +219,7 @@ func TestTruncationAndFailedEncoders(t *testing.T) {
 		for _, to := range dialects {
 			var out bytes.Buffer
 			_, err := loom.TranslateStream(t.Context(), strings.NewReader("data: {}\n\n"), d, to, &out, loom.Options{})
-			if !errors.Is(err, loom.ErrTruncated) || strings.Contains(out.String(), "[DONE]") {
+			if !errors.Is(err, loom.ErrTruncated) || strings.Contains(out.String(), "[DONE]") || !strings.Contains(out.String(), "upstream stream failed") {
 				t.Errorf("%s to %s treated EOF as success", d.Name(), to.Name())
 			}
 		}
@@ -258,5 +258,18 @@ func TestAnthropicPartStopOrder(t *testing.T) {
 	}
 	if n != 3 {
 		t.Fatal(n)
+	}
+}
+
+func TestChatFinishAndProviderError(t *testing.T) {
+	for _, to := range dialects {
+		_, err := loom.TranslateStream(t.Context(), strings.NewReader("data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n"), openai.Dialect, to, io.Discard, loom.Options{})
+		if err != nil {
+			t.Error(err)
+		}
+		_, err = loom.TranslateStream(t.Context(), strings.NewReader("data: {\"error\":{\"type\":\"invalid_request_error\",\"code\":\"bad_field\",\"message\":\"bad\"}}\n\n"), openai.Dialect, to, io.Discard, loom.Options{})
+		if e, ok := errors.AsType[*loom.Error](err); !ok || e.Kind != loom.ErrorInvalidRequest {
+			t.Error(err)
+		}
 	}
 }

@@ -179,10 +179,32 @@ func DecodeError(status int, body []byte) *loom.Error {
 		}
 		return e
 	}
-	e.Message, e.Type = w.Error.Message, w.Error.Type
+	return decodeErrorBody(status, w.Error)
+}
+
+func decodeErrorBody(status int, body ErrorBody) *loom.Error {
+	e := &loom.Error{Status: status, Kind: loom.KindOf(status), Message: body.Message, Type: body.Type}
 	var code string
-	if json.Unmarshal(w.Error.Code, &code) == nil && code != "" {
+	if json.Unmarshal(body.Code, &code) == nil && code != "" {
 		e.Type = code
+	}
+	if status == 0 {
+		switch body.Type {
+		case "invalid_request_error", "invalid_prompt":
+			e.Kind = loom.ErrorInvalidRequest
+		case "authentication_error":
+			e.Kind = loom.ErrorAuthentication
+		case "permission_error":
+			e.Kind = loom.ErrorPermission
+		case "not_found_error":
+			e.Kind = loom.ErrorNotFound
+		case "rate_limit_error":
+			e.Kind = loom.ErrorRateLimit
+		case "overloaded_error":
+			e.Kind = loom.ErrorOverloaded
+		case "timeout":
+			e.Kind = loom.ErrorTimeout
+		}
 	}
 	switch e.Type {
 	case "insufficient_quota", "rate_limit_exceeded":

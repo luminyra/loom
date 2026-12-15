@@ -41,7 +41,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	if c.Error != nil {
 		d.stopped = true
 		d.done = true
-		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: loom.ErrorServer, Message: c.Error.Message, Type: c.Error.Type}})
+		return emit(loom.Event{Kind: loom.EventError, Err: decodeErrorBody(0, *c.Error)})
 	}
 	if !d.started {
 		d.started = true
@@ -140,7 +140,7 @@ func (d *decoder) close(emit func(loom.Event) error) error {
 }
 
 func (d *decoder) Close(emit func(loom.Event) error) error {
-	if !d.done {
+	if !d.done && !d.stopped {
 		return loom.ErrTruncated
 	}
 	if err := d.close(emit); err != nil {

@@ -156,6 +156,15 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 	flush := flusher(w)
 	reader := sse.NewReader(r)
 	dec := from.NewStreamDecoder()
+	fail := func(enc StreamEncoder, err error) (Usage, error) {
+		if upstreamErr != nil {
+			return usage, upstreamErr
+		}
+		_ = enc.Encode(Event{Kind: EventError, Err: &Error{Kind: ErrorServer, Message: "upstream stream failed"}})
+		_ = enc.Close()
+		flush()
+		return usage, err
+	}
 	if Same(from, to) {
 		emit := track(func(Event) error { return nil })
 		p, _ := to.(passer)
@@ -170,12 +179,12 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 			e, err := reader.Next()
 			if err == io.EOF {
 				if err := dec.Close(emit); err != nil {
-					return usage, err
+					return fail(to.NewStreamEncoder(w, &opts), err)
 				}
 				return usage, upstreamErr
 			}
 			if err != nil {
-				return usage, err
+				return fail(to.NewStreamEncoder(w, &opts), err)
 			}
 			_ = dec.Decode(e, emit) // only the usage is read; the client gets the bytes
 			if p != nil && !p.Pass(e, &opts) {
@@ -204,15 +213,12 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 			err = dec.Decode(e, emit)
 		}
 		if err != nil {
-			_ = emit(Event{Kind: EventError, Err: &Error{Kind: ErrorServer, Message: "upstream stream failed"}})
-			_ = enc.Close()
-			flush()
-			return usage, err
+			return fail(enc, err)
 		}
 		flush()
 	}
 	if err := dec.Close(emit); err != nil {
-		return usage, err
+		return fail(enc, err)
 	}
 	err := enc.Close()
 	flush()

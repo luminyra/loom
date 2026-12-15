@@ -282,7 +282,7 @@ func (e *encoder) Encode(ev loom.Event) error {
 		e.usage = ev.Usage
 		return nil
 	}
-	if !e.started {
+	if !e.started && ev.Kind != loom.EventError {
 		if err := e.start(e.id, ""); err != nil {
 			return err
 		}

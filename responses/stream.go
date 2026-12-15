@@ -300,7 +300,7 @@ func (e *encoder) Encode(ev loom.Event) error {
 	if e.closed {
 		return nil
 	}
-	if !e.started && ev.Kind != loom.EventStart {
+	if !e.started && ev.Kind != loom.EventStart && ev.Kind != loom.EventError {
 		if err := e.start("", "", 0); err != nil {
 			return err
 		}

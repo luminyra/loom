@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Accept a Chat Completions finish_reason without a trailing sentinel. Classify in-stream errors and send an error event on premature EOF, including passthrough.
+
 - Report truncated streams and upstream errors, suppress successful terminators after errors, and close Anthropic blocks in index order.
 
 ## [0.2.0] - 2026-12-15
