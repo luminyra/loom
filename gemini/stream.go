@@ -40,6 +40,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		return loom.Malformed(err)
 	}
 	if w.Error != nil {
+		d.finished = true
 		return emit(loom.Event{Kind: loom.EventError, Err: decodeErrorBody(w.Error.Code, w.Error)})
 	}
 	if !d.started {
@@ -167,11 +168,11 @@ func (d *decoder) stop(emit func(loom.Event) error) error {
 	return emit(loom.Event{Kind: loom.EventStop, Stop: s, RawStop: d.raw})
 }
 
-func (d *decoder) Close(emit func(loom.Event) error) error {
-	if !d.started {
-		return nil
+func (d *decoder) Close(func(loom.Event) error) error {
+	if !d.finished {
+		return loom.ErrTruncated
 	}
-	return d.stop(emit)
+	return nil
 }
 
 // NewStreamEncoder returns an encoder of streamGenerateContent events, in
@@ -203,6 +204,9 @@ func (e *encoder) chunk(parts []Part, finish string, usage *UsageMetadata) error
 }
 
 func (e *encoder) Encode(ev loom.Event) error {
+	if e.closed {
+		return nil
+	}
 	switch ev.Kind {
 	case loom.EventStart:
 		e.id = ev.ID

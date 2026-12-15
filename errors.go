@@ -7,6 +7,8 @@ import (
 
 // Errors returned by this package. Compare them with [errors.Is].
 var (
+	// ErrTruncated reports EOF before the upstream dialect’s terminal event.
+	ErrTruncated = errors.New("loom: truncated stream")
 	// ErrMalformed reports a body that is not valid JSON of the expected
 	// shape.
 	ErrMalformed = errors.New("loom: malformed body")

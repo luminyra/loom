@@ -39,6 +39,8 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		return loom.Malformed(err)
 	}
 	if c.Error != nil {
+		d.stopped = true
+		d.done = true
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: loom.ErrorServer, Message: c.Error.Message, Type: c.Error.Type}})
 	}
 	if !d.started {
@@ -138,6 +140,9 @@ func (d *decoder) close(emit func(loom.Event) error) error {
 }
 
 func (d *decoder) Close(emit func(loom.Event) error) error {
+	if !d.done {
+		return loom.ErrTruncated
+	}
 	if err := d.close(emit); err != nil {
 		return err
 	}
@@ -193,6 +198,9 @@ func (e *encoder) start(id, model string, created int64) error {
 func createdAt(t int64) int64 { return created(t) }
 
 func (e *encoder) Encode(ev loom.Event) error {
+	if e.closed {
+		return nil
+	}
 	if !e.started && ev.Kind != loom.EventStart && ev.Kind != loom.EventError {
 		if err := e.start("", "", 0); err != nil {
 			return err
@@ -234,6 +242,7 @@ func (e *encoder) Encode(ev loom.Event) error {
 		f := encodeFinish(ev.Stop)
 		return e.chunk(Delta{}, &f)
 	case loom.EventError:
+		e.closed = true
 		b := errorBody(ev.Err)
 		return wire.JSONFrame(e.w, "", &ErrorResponse{Error: b})
 	}

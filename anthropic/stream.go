@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/luminyra/loom"
@@ -139,6 +141,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		if !ok {
 			k = loom.ErrorServer
 		}
+		d.stopped = true
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: k, Message: ev.Error.Message, Type: ev.Error.Type}})
 	}
 	return nil
@@ -148,7 +151,7 @@ func (d *decoder) finish(emit func(loom.Event) error) error {
 	if d.stopped {
 		return nil
 	}
-	for i := range d.open {
+	for _, i := range slices.Sorted(maps.Keys(d.open)) {
 		if err := emit(loom.Event{Kind: loom.EventPartStop, Index: i}); err != nil {
 			return err
 		}
@@ -162,11 +165,11 @@ func (d *decoder) finish(emit func(loom.Event) error) error {
 	return emit(loom.Event{Kind: loom.EventStop, Stop: stop, StopSequence: d.seq, RawStop: d.raw})
 }
 
-func (d *decoder) Close(emit func(loom.Event) error) error {
-	if !d.started {
-		return nil
+func (d *decoder) Close(func(loom.Event) error) error {
+	if !d.stopped {
+		return loom.ErrTruncated
 	}
-	return d.finish(emit)
+	return nil
 }
 
 // NewStreamEncoder returns an encoder of Messages stream events.
@@ -263,6 +266,9 @@ func (e *encoder) start(id, model string) error {
 // after Start other than usage, so that it carries the input usage when the
 // upstream reports it early.
 func (e *encoder) Encode(ev loom.Event) error {
+	if e.closed {
+		return nil
+	}
 	if ev.Kind == loom.EventStart {
 		if !e.started && e.id == "" {
 			e.id = messageID(ev.ID)
@@ -301,6 +307,7 @@ func (e *encoder) Encode(ev loom.Event) error {
 	case loom.EventStop:
 		e.stop, e.seq = ev.Stop, ev.StopSequence
 	case loom.EventError:
+		e.closed = true
 		if err := e.closeBlock(); err != nil {
 			return err
 		}

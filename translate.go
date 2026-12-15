@@ -123,7 +123,8 @@ type passer interface {
 // from r and writes it to w as one of dialect to (the client's), flushing w
 // after each upstream event when w has a Flush method, as an
 // http.ResponseWriter does. It returns the usage the stream reported, also
-// when it fails part way, and fills [Options.Summary] with what it saw.
+// when it fails part way. It returns ErrTruncated on premature EOF or the
+// upstream *Error after forwarding an error event, and fills [Options.Summary] with what it saw.
 //
 // Between the same dialect the events pass through as they are, except for
 // the model they name when opts.Model is set, and are decoded only to read
@@ -133,12 +134,16 @@ type passer interface {
 // close r, as canceling an HTTP request does.
 func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Writer, opts Options) (Usage, error) {
 	var usage Usage
+	var upstreamErr error
 	sum := opts.Summary
 	if sum != nil {
 		*sum = Summary{}
 	}
 	track := func(next func(Event) error) func(Event) error {
 		return func(e Event) error {
+			if e.Kind == EventError && e.Err != nil {
+				upstreamErr = e.Err
+			}
 			if e.Kind == EventUsage {
 				usage = e.Usage
 			}
@@ -164,7 +169,10 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 			}
 			e, err := reader.Next()
 			if err == io.EOF {
-				return usage, dec.Close(emit)
+				if err := dec.Close(emit); err != nil {
+					return usage, err
+				}
+				return usage, upstreamErr
 			}
 			if err != nil {
 				return usage, err
@@ -208,7 +216,10 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 	}
 	err := enc.Close()
 	flush()
-	return usage, err
+	if err != nil {
+		return usage, err
+	}
+	return usage, upstreamErr
 }
 
 func flusher(w io.Writer) func() {

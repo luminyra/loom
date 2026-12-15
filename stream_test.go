@@ -60,7 +60,7 @@ func TestStreamPassthrough(t *testing.T) {
 	}
 	// Multi-line data and malformed events pass through.
 	var out bytes.Buffer
-	if _, err := loom.TranslateStream(context.Background(), strings.NewReader("data: a\ndata: b\n\ndata: {bad\n\n"), anthropic.Dialect, anthropic.Dialect, &out, loom.Options{}); err != nil {
+	if _, err := loom.TranslateStream(context.Background(), strings.NewReader("data: a\ndata: b\n\ndata: {bad\n\n"), anthropic.Dialect, anthropic.Dialect, &out, loom.Options{}); !errors.Is(err, loom.ErrTruncated) {
 		t.Fatal(err)
 	}
 	if out.String() != "data: a\ndata: b\n\ndata: {bad\n\n" {
@@ -80,7 +80,7 @@ func TestStreamFailures(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(out.String(), "event: error") || !strings.Contains(out.String(), "message_stop") {
+	if !strings.Contains(out.String(), "event: error") || strings.Contains(out.String(), "message_stop") {
 		t.Errorf("no error event:\n%s", out.String())
 	}
 
@@ -125,7 +125,7 @@ func TestUpstreamErrorEvents(t *testing.T) {
 				continue
 			}
 			var out bytes.Buffer
-			if _, err := loom.TranslateStream(context.Background(), strings.NewReader(errs[from.Name()]), from, to, &out, loom.Options{}); err != nil {
+			if _, err := loom.TranslateStream(context.Background(), strings.NewReader(errs[from.Name()]), from, to, &out, loom.Options{}); err == nil {
 				t.Fatalf("%s to %s: %v", from.Name(), to.Name(), err)
 			}
 			if !strings.Contains(out.String(), "boom") {
@@ -156,7 +156,7 @@ func TestEmptyStreams(t *testing.T) {
 		if c.text != "" || (d.Name() != "gemini" && c.starts != 1) {
 			t.Errorf("%s: %+v\n%s", d.Name(), c, out.String())
 		}
-		if err := d.NewStreamDecoder().Close(func(loom.Event) error { return errors.New("no events expected") }); err != nil {
+		if err := d.NewStreamDecoder().Close(func(loom.Event) error { return errors.New("no events expected") }); !errors.Is(err, loom.ErrTruncated) {
 			t.Errorf("%s: empty decoder emitted: %v", d.Name(), err)
 		}
 	}
@@ -171,9 +171,9 @@ func TestDecoderTolerance(t *testing.T) {
 		args string
 		stop loom.StopReason
 	}{
-		{openai.Dialect, "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"}},{\"index\":1,\"delta\":{\"content\":\"skip\"}}]}\n\ndata: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"refusal\":\"no\"}}]}\n\n", "ano", "", loom.StopEnd},
+		{openai.Dialect, "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"}},{\"index\":1,\"delta\":{\"content\":\"skip\"}}]}\n\ndata: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"refusal\":\"no\"}}]}\n\ndata: [DONE]\n\n", "ano", "", loom.StopEnd},
 		{openai.Dialect, "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"x\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"id\":\"y\",\"function\":{\"name\":\"g\",\"arguments\":\"[]\"}}]},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}\n\ndata: [DONE]\n\ndata: {\"ignored\":true}\n\n", "", "{}[]", loom.StopMaxTokens},
-		{anthropic.Dialect, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"pre\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"hidden\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"s\",\"name\":\"web_search\",\"input\":{\"q\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"t\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":4}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":7}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"input_tokens\":5,\"cache_read_input_tokens\":2,\"cache_creation_input_tokens\":1,\"output_tokens\":9}}\n\nevent: error\ndata: {\"type\":\"error\"}\n\n", "pre", `{"q":1}`, loom.StopMaxTokens},
+		{anthropic.Dialect, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"pre\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"hidden\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"s\",\"name\":\"web_search\",\"input\":{\"q\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"t\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":4}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":7}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"input_tokens\":5,\"cache_read_input_tokens\":2,\"cache_creation_input_tokens\":1,\"output_tokens\":9}}\n\nevent: error\ndata: {\"type\":\"error\"}\n\ndata: {\"type\":\"message_stop\"}\n\n", "pre", `{"q":1}`, loom.StopMaxTokens},
 		{responses.Dialect, "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"x\"}\n\ndata: {\"type\":\"response.created\"}\n\ndata: {\"type\":\"response.output_item.added\"}\n\ndata: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":5,\"delta\":\"lost\"}\n\ndata: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"f\",\"arguments\":\"{\\\"z\\\":1}\"}}\n\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":2,\"summary_index\":0,\"delta\":\"a\"}\n\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":2,\"summary_index\":1,\"delta\":\"b\"}\n\ndata: {\"type\":\"response.output_item.done\",\"output_index\":3,\"item\":{\"type\":\"reasoning\"}}\n\ndata: {\"type\":\"response.output_item.done\",\"output_index\":4,\"item\":{\"type\":\"reasoning\",\"encrypted_content\":\"e\"}}\n\ndata: {\"type\":\"response.output_item.done\"}\n\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\ndata: [DONE]\n\n", "x", `{"z":1}`, loom.StopMaxTokens},
 		{gemini.Dialect, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"thoughtSignature\":\"s0\"},{\"text\":\"a\"},{\"text\":\"\",\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"f\"}}]}}]}\n\ndata: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"},\"candidates\":[]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"after\"}]}}]}\n\n", "a", "", loom.StopContentFilter},
 	}
@@ -211,5 +211,52 @@ func TestEncoderTolerance(t *testing.T) {
 		if !strings.Contains(out.String(), "slow") {
 			t.Errorf("%s: %s", d.Name(), out.String())
 		}
+	}
+}
+
+func TestTruncationAndFailedEncoders(t *testing.T) {
+	for _, d := range dialects {
+		for _, to := range dialects {
+			var out bytes.Buffer
+			_, err := loom.TranslateStream(t.Context(), strings.NewReader("data: {}\n\n"), d, to, &out, loom.Options{})
+			if !errors.Is(err, loom.ErrTruncated) || strings.Contains(out.String(), "[DONE]") {
+				t.Errorf("%s to %s treated EOF as success", d.Name(), to.Name())
+			}
+		}
+		var out bytes.Buffer
+		enc := d.NewStreamEncoder(&out, nil)
+		if err := enc.Encode(loom.Event{Kind: loom.EventError, Err: &loom.Error{Message: "failed"}}); err != nil {
+			t.Fatal(err)
+		}
+		size := out.Len()
+		if err := enc.Close(); err != nil || out.Len() != size {
+			t.Errorf("%s wrote success after error", d.Name())
+		}
+	}
+}
+
+func TestAnthropicPartStopOrder(t *testing.T) {
+	var in strings.Builder
+	in.WriteString("data: {\"type\":\"message_start\",\"message\":{}}\n\n")
+	for _, index := range []string{"2", "1", "0"} {
+		in.WriteString("data: {\"type\":\"content_block_start\",\"index\":" + index + ",\"content_block\":{\"type\":\"text\"}}\n\n")
+	}
+	in.WriteString("data: {\"type\":\"message_stop\"}\n\n")
+	var events []loom.Event
+	_, err := loom.TranslateStream(t.Context(), strings.NewReader(in.String()), anthropic.Dialect, recordDialect{anthropic.Dialect, recorder{&events}}, io.Discard, loom.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range events {
+		if e.Kind == loom.EventPartStop {
+			if e.Index != n {
+				t.Fatal(e.Index, n)
+			}
+			n++
+		}
+	}
+	if n != 3 {
+		t.Fatal(n)
 	}
 }

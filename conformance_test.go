@@ -304,7 +304,9 @@ func collect(t *testing.T, d loom.Dialect, stream []byte) collected {
 	var events []loom.Event
 	enc := recorder{&events}
 	if _, err := loom.TranslateStream(context.Background(), bytes.NewReader(stream), d, recordDialect{d, enc}, &buf, loom.Options{}); err != nil {
-		t.Fatalf("%s: %v", d.Name(), err)
+		if _, ok := err.(*loom.Error); !ok {
+			t.Fatalf("%s: %v", d.Name(), err)
+		}
 	}
 	for _, e := range events {
 		switch e.Kind {

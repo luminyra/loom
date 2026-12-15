@@ -178,8 +178,10 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 				return err
 			}
 		}
+		d.stopped = true
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: errorKind(code), Message: msg, Type: code}})
 	case "error":
+		d.stopped = true
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: errorKind(ev.Code), Message: ev.Message, Type: ev.Code}})
 	}
 	return nil
@@ -213,16 +215,9 @@ func (d *decoder) closeAll(emit func(loom.Event) error) error {
 	return nil
 }
 
-func (d *decoder) Close(emit func(loom.Event) error) error {
-	if !d.started {
-		return nil
-	}
-	if err := d.closeAll(emit); err != nil {
-		return err
-	}
+func (d *decoder) Close(func(loom.Event) error) error {
 	if !d.stopped {
-		d.stopped = true
-		return emit(loom.Event{Kind: loom.EventStop, Stop: loom.StopEnd})
+		return loom.ErrTruncated
 	}
 	return nil
 }
@@ -302,6 +297,9 @@ func (e *encoder) start(id, model string, created int64) error {
 }
 
 func (e *encoder) Encode(ev loom.Event) error {
+	if e.closed {
+		return nil
+	}
 	if !e.started && ev.Kind != loom.EventStart {
 		if err := e.start("", "", 0); err != nil {
 			return err

@@ -86,7 +86,7 @@ func TestSummaryStream(t *testing.T) {
 
 	// A stream that ends without a reason reports the normalized end only.
 	var s loom.Summary
-	in = "data: {\"id\":\"c1\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n"
+	in = "data: {\"id\":\"c1\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
 	if _, err := loom.TranslateStream(context.Background(), strings.NewReader(in), openai.Dialect, anthropic.Dialect, &bytes.Buffer{}, loom.Options{Summary: &s}); err != nil {
 		t.Fatal(err)
 	}
