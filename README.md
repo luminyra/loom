@@ -30,7 +30,7 @@ Stream decoding requires a terminal signal. Chat Completions accepts a non-empty
 
 Use loom in a gateway or proxy that puts several LLM providers behind the APIs that clients already speak. It suits a personal or team pool of provider accounts as well as an internal model gateway.
 
-loom covers the chat endpoints: Chat Completions, Responses, Messages and generateContent. Other endpoints, such as embeddings, images or token counting, should be passed through only to an upstream of the same dialect. loom does not disguise clients, manage sessions or call providers, and it does not convert audio or the providers' built-in server tools between dialects.
+loom covers the chat endpoints: Chat Completions, Responses, Messages and generateContent, and, in the [realtime](#realtime-voice) package, the realtime voice APIs. Other endpoints, such as embeddings, images or token counting, should be passed through only to an upstream of the same dialect. loom does not disguise clients, manage sessions or call providers, and it does not convert audio or the providers' built-in server tools between dialects.
 
 ## Install
 
@@ -159,6 +159,24 @@ span.SetAttributes(
 
 `TranslateError` reads the upstream's error body and status into an `Error` with an `ErrorKind`, and renders it as the client's dialect expects, so its SDK retries rate limits and overloads correctly. `KindOf` and `StatusOf` map between statuses and kinds; overloaded is 529 for Anthropic clients.
 
+### Realtime voice
+
+The `realtime` package puts the realtime voice APIs behind one model: the Gemini Live API (`realtime.Gemini`), the OpenAI Realtime API (`realtime.OpenAI`) and the Qwen-Omni realtime API of Alibaba Cloud Model Studio (`realtime.Qwen`). A `Dialect` returns the WebSocket URL and headers of a session and a `Codec` for it. The codec turns what the caller wants (the session's model, voice, instructions and tools, 16-bit PCM from the microphone, a text turn, a prompt such as a greeting, the answer to a tool call) into the provider's messages, and the provider's messages into `Event` values: ready, audio, input and output transcripts (deltas, then a final text), interruption, turn done, tool calls and their cancellation, normalized `Usage` with text, audio and cached tokens apart, resumption handles, go-away notices and errors. The input is resampled to the provider's rate with `Resampler`; speech comes back at 24 kHz. Gemini sessions resume with the last handle as `Config.Resume`; `Capabilities` says which providers can.
+
+```go
+d, _ := realtime.Lookup("gemini")
+url, header, _ := d.Endpoint(realtime.Endpoint{Model: model, APIKey: key})
+conn := dial(url, header)                       // any WebSocket client
+codec, _ := d.NewCodec(realtime.Config{Model: model, Voice: "Kore", Tools: tools})
+msgs, _ := codec.Setup()                         // send each as a text frame
+for frame := range conn.Frames() {
+	events, _ := codec.Decode(frame)
+	// play KindAudio, show transcripts, run KindToolCall and answer with codec.ToolResult
+}
+```
+
+Like the rest of loom it does no networking, retries or billing.
+
 ### Work with the model
 
 `Dialect.DecodeRequest` and `EncodeRequest` give direct access to the dialect-neutral `Request`, for example to inspect tools, trim history or add a system prompt before encoding. `PairToolCalls` repairs a history so that every tool call is answered by the next user message, as Anthropic and Gemini require.
@@ -212,6 +230,7 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Carry signatures | `Signature`, `ParseSignature` |
 | Repair tool histories | `PairToolCalls`, `InterruptedResult` |
 | Map errors | `Error`, `ErrorKind`, `KindOf`, `StatusOf` |
+| Realtime voice | `realtime.Dialect`, `realtime.Gemini`, `realtime.OpenAI`, `realtime.Qwen`, `realtime.Lookup`, `realtime.Codec`, `realtime.Config`, `realtime.Event`, `realtime.Usage`, `realtime.Resampler` |
 | Compare errors | `ErrMalformed`, `ErrStateful`, `ErrLossy`, `LossError`, `Malformed` |
 
 ## Development
