@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+Released as `v0.4.0`.
+
 ### Added
 
 - The `realtime` package translates the realtime voice APIs of Gemini Live, OpenAI Realtime and Qwen-Omni realtime (DashScope) to one model: `Dialect.Endpoint` names a session's URL and headers, and a `Codec` encodes the setup, audio, text turns, prompts and tool results and decodes the providers' messages into `Event` values with normalized `Usage`, transcripts, tool calls, interruption and Gemini's resumption handles. `Resampler` converts PCM16 between rates.
