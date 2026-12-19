@@ -46,6 +46,11 @@ type Request struct {
 	Stream bool
 	// User identifies the end user to the provider, for abuse detection.
 	User string
+	// WebSearch, when not nil, lets the model search the web with the
+	// provider's built-in search tool: Responses' web_search tool, Chat
+	// Completions' web_search_options, Anthropic's web_search server tool
+	// or Gemini's google_search tool.
+	WebSearch *WebSearch
 	// Extra holds the members that the source dialect's decoder did not
 	// understand. The encoder of the same dialect writes them back; other
 	// dialects ignore them.
@@ -96,9 +101,12 @@ const (
 	PartThinking
 	// PartRedactedThinking is reasoning the provider encrypted, in Signature.
 	PartRedactedThinking
+	// PartWebSearch is a web search that the provider's built-in tool ran,
+	// in Search. It appears in responses only.
+	PartWebSearch
 )
 
-var partNames = [...]string{"", "text", "image", "file", "tool call", "tool result", "thinking", "redacted thinking"}
+var partNames = [...]string{"", "text", "image", "file", "tool call", "tool result", "thinking", "redacted thinking", "web search"}
 
 // String returns the name of the part kind, such as "tool call".
 func (k PartKind) String() string {
@@ -127,6 +135,11 @@ type Part struct {
 	// has explicit breakpoints; other dialects cache automatically and
 	// ignore it.
 	Cache *Cache
+	// Search is the search of a web search part.
+	Search *Search
+	// Citations bind a text part of a response to the web sources it
+	// draws on.
+	Citations []Citation
 }
 
 // Text returns a text part.
@@ -171,6 +184,74 @@ type ToolResult struct {
 	Content []Part
 	// IsError reports a failed call.
 	IsError bool
+}
+
+// WebSearch asks for the provider's built-in web search, with the options
+// that the dialects share. A dialect without an option drops it.
+type WebSearch struct {
+	// Required makes the model search before it answers: a tool choice
+	// that names the search tool, or Responses' "required" when it is the
+	// only tool.
+	Required bool
+	// MaxUses caps the searches of one response: Anthropic's max_uses,
+	// Responses' max_tool_calls. Zero is the provider's default.
+	MaxUses int
+	// AllowedDomains and BlockedDomains limit the sites searched.
+	AllowedDomains []string
+	BlockedDomains []string
+	// Location localizes the results.
+	Location *Location
+	// ContextSize is OpenAI's search_context_size: low, medium or high.
+	ContextSize string
+}
+
+// Location is an approximate user location for web search.
+type Location struct {
+	// Country is a two-letter ISO country code, such as US or CN.
+	Country string
+	Region  string
+	City    string
+	// Timezone is an IANA time zone, such as Asia/Shanghai.
+	Timezone string
+}
+
+// Search is one web search a provider ran for a response.
+type Search struct {
+	// ID identifies the search, such as a Responses web_search_call item or
+	// an Anthropic server_tool_use block.
+	ID string
+	// Query is what was searched, when the provider says.
+	Query string
+	// Sources are the results the model was given, in the provider's
+	// order.
+	Sources []Source
+	// Error is the provider's error code when the search failed, such as
+	// Anthropic's max_uses_exceeded.
+	Error string
+}
+
+// Source is one web search result.
+type Source struct {
+	URL   string
+	Title string
+	// Snippet is an excerpt of the page, when the provider gives one.
+	Snippet string
+	// PageAge is how old the page is, as the provider writes it.
+	PageAge string
+}
+
+// Citation binds a span of a text part to a web source.
+type Citation struct {
+	URL   string
+	Title string
+	// Snippet is the text cited from the source, such as Anthropic's
+	// cited_text.
+	Snippet string
+	// Start and End delimit the cited span of the part's text, in Unicode
+	// code points from the start of the part, End exclusive. A citation
+	// with End zero is bound to no span.
+	Start int
+	End   int
 }
 
 // Cache is a prompt-cache breakpoint.
@@ -345,6 +426,9 @@ type Usage struct {
 	Output int64
 	// Reasoning is the part of Output spent on reasoning.
 	Reasoning int64
+	// WebSearches counts the searches of the provider's built-in web search
+	// tool, which providers bill per call.
+	WebSearches int64
 }
 
 // TotalInput returns all input tokens, cached or not.
@@ -353,5 +437,5 @@ func (u Usage) TotalInput() int64 { return u.Input + u.CacheRead + u.CacheWrite5
 // Total returns all input and output tokens.
 func (u Usage) Total() int64 { return u.TotalInput() + u.Output }
 
-// IsZero reports whether no tokens were counted.
+// IsZero reports whether neither tokens nor searches were counted.
 func (u Usage) IsZero() bool { return u == Usage{} }

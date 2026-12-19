@@ -67,5 +67,6 @@
   "tool_choice": "auto",
   "max_completion_tokens": 4096,
   "temperature": 0.7,
-  "reasoning_effort": "low"
+  "reasoning_effort": "low",
+  "web_search_options": {}
 }

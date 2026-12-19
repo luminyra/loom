@@ -67,5 +67,6 @@
   "tool_choice": "auto",
   "max_completion_tokens": 4096,
   "reasoning_effort": "low",
-  "user": "user-123"
+  "user": "user-123",
+  "web_search_options": {}
 }

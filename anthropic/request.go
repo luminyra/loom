@@ -47,7 +47,14 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 		r.Format = &loom.Format{Kind: loom.FormatJSONSchema, Schema: f.Schema}
 	}
 	var server []Tool
+	searchName := ""
 	for _, t := range w.Tools {
+		if isSearchTool(t) {
+			if r.WebSearch == nil {
+				r.WebSearch, searchName = decodeSearchTool(t), t.Name
+			}
+			continue
+		}
 		if t.Type != "" && t.Type != "custom" {
 			server = append(server, t)
 			continue
@@ -67,6 +74,10 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 		}
 		if tc.DisableParallelToolUse {
 			r.ParallelToolCalls = new(false)
+		}
+		only := len(r.Tools) == 0 && len(server) == 0
+		if ws := r.WebSearch; ws != nil && ((tc.Type == "tool" && tc.Name == searchName) || (tc.Type == "any" && only)) {
+			ws.Required, r.ToolChoice = true, nil
 		}
 	}
 	for _, m := range w.Messages {
@@ -122,6 +133,7 @@ func decodeBlocks(blocks []Block) []loom.Part {
 		switch b.Type {
 		case "text":
 			p = loom.Text(b.Text)
+			p.Citations = decodeCitations(b)
 		case "image", "document":
 			p.Kind = loom.PartImage
 			if b.Type == "document" {
@@ -140,7 +152,20 @@ func decodeBlocks(blocks []Block) []loom.Part {
 					p = loom.Text(s.Data)
 				}
 			}
-		case "tool_use", "server_tool_use":
+		case "server_tool_use":
+			if b.Name == searchTool {
+				p = loom.Part{Kind: loom.PartWebSearch, Search: &loom.Search{ID: b.ID, Query: searchQuery(b.Input)}}
+				break
+			}
+			p = loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: b.ID, Name: b.Name, Args: b.Input}}
+		case searchResult:
+			if i := slices.IndexFunc(parts, func(q loom.Part) bool { return q.Kind == loom.PartWebSearch && q.Search.ID == b.ToolUseID }); i >= 0 {
+				fillSearch(parts[i].Search, b.Content)
+				continue
+			}
+			p = loom.Part{Kind: loom.PartWebSearch, Search: &loom.Search{ID: b.ToolUseID}}
+			fillSearch(p.Search, b.Content)
+		case "tool_use":
 			p = loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: b.ID, Name: b.Name, Args: b.Input}}
 		case "tool_result":
 			res := &loom.ToolResult{CallID: b.ToolUseID, IsError: b.IsError}
@@ -234,7 +259,24 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 		}
 		w.Tools = append(w.Tools, Tool{Name: t.Name, Description: t.Description, InputSchema: schema, CacheControl: encodeCache(t.Cache)})
 	}
-	if tc := r.ToolChoice; tc != nil || (r.ParallelToolCalls != nil && !*r.ParallelToolCalls) {
+	forced := false
+	if ws := r.WebSearch; ws != nil {
+		w.Tools = append(w.Tools, encodeSearchTool(ws))
+		if tc := r.ToolChoice; ws.Required && (tc == nil || tc.Mode == loom.ToolAuto || tc.Mode == loom.ToolRequired) {
+			if w.Thinking != nil && w.Thinking.Type == "enabled" {
+				if err := opts.Lose("forced web search with thinking"); err != nil {
+					return nil, err
+				}
+			} else {
+				forced = true
+				w.ToolChoice = &ToolChoice{Type: "tool", Name: searchTool}
+				if r.ParallelToolCalls != nil && !*r.ParallelToolCalls {
+					w.ToolChoice.DisableParallelToolUse = true
+				}
+			}
+		}
+	}
+	if tc := r.ToolChoice; !forced && (tc != nil || (r.ParallelToolCalls != nil && !*r.ParallelToolCalls)) {
 		c := &ToolChoice{Type: "auto"}
 		if tc != nil {
 			switch tc.Mode {

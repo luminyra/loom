@@ -3,6 +3,7 @@ package gemini
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -71,8 +72,18 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 			}
 			r.Tools = append(r.Tools, loom.Tool{Name: f.Name, Description: f.Description, Parameters: params})
 		}
-		if len(t.Extra) > 0 {
-			server = append(server, Tool{Extra: t.Extra})
+		rest := t.Extra
+		for _, k := range []string{"google_search", "googleSearch"} {
+			if _, ok := rest[k]; ok {
+				if r.WebSearch == nil {
+					r.WebSearch = &loom.WebSearch{}
+				}
+				rest = maps.Clone(rest)
+				delete(rest, k)
+			}
+		}
+		if len(rest) > 0 {
+			server = append(server, Tool{Extra: rest})
 		}
 	}
 	if len(server) > 0 {
@@ -271,6 +282,14 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 			decls = append(decls, FunctionDeclaration{Name: t.Name, Description: t.Description, ParametersJSONSchema: t.Parameters})
 		}
 		w.Tools = []Tool{{FunctionDeclarations: decls}}
+	}
+	if ws := r.WebSearch; ws != nil {
+		if ws.Required || ws.MaxUses > 0 || ws.Location != nil || ws.ContextSize != "" || len(ws.AllowedDomains)+len(ws.BlockedDomains) > 0 {
+			if err := opts.Lose("web search options"); err != nil {
+				return nil, err
+			}
+		}
+		w.Tools = append(w.Tools, Tool{Extra: map[string]jsontext.Value{"google_search": jsontext.Value("{}")}})
 	}
 	if tc := r.ToolChoice; tc != nil {
 		c := &FunctionCallingConfig{Mode: "AUTO"}

@@ -1,2 +1,2 @@
-response {ID:resp_67cb Model:gpt-5-2025-08-07 Stop:tool use RawStop:completed Usage:{Input:150 CacheRead:200 CacheWrite5m:0 CacheWrite1h:0 Output:45 Reasoning:10}}
-stream   {ID:resp_S1 Model:gpt-5-2025-08-07 Stop:tool use RawStop:completed Usage:{Input:150 CacheRead:200 CacheWrite5m:0 CacheWrite1h:0 Output:52 Reasoning:10}}
+response {ID:resp_67cb Model:gpt-5-2025-08-07 Stop:tool use RawStop:completed Usage:{Input:150 CacheRead:200 CacheWrite5m:0 CacheWrite1h:0 Output:45 Reasoning:10 WebSearches:0}}
+stream   {ID:resp_S1 Model:gpt-5-2025-08-07 Stop:tool use RawStop:completed Usage:{Input:150 CacheRead:200 CacheWrite5m:0 CacheWrite1h:0 Output:52 Reasoning:10 WebSearches:0}}

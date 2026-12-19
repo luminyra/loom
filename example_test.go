@@ -62,7 +62,7 @@ func ExampleTranslateStream() {
 		}
 	}
 	// Output:
-	// {Input:4 CacheRead:8 CacheWrite5m:0 CacheWrite1h:0 Output:1 Reasoning:0}
+	// {Input:4 CacheRead:8 CacheWrite5m:0 CacheWrite1h:0 Output:1 Reasoning:0 WebSearches:0}
 	// event: message_start
 	// event: content_block_start
 	// event: content_block_delta

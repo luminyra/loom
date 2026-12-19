@@ -60,14 +60,20 @@ type Message struct {
 	Content Content `json:"content"`
 }
 
-// Content is a message's content: a string or an array of blocks.
+// Content is a message's content: a string or an array of blocks. The
+// content of a web_search_tool_result that failed is an error object,
+// kept in Object.
 type Content struct {
 	Text   string
 	Blocks []Block
+	Object jsontext.Value
 }
 
 // MarshalJSONTo writes a string, or the blocks when there are any.
 func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if c.Object != nil {
+		return enc.WriteValue(c.Object)
+	}
 	if c.Blocks != nil {
 		return json.MarshalEncode(enc, c.Blocks)
 	}
@@ -82,6 +88,9 @@ func (c *Content) UnmarshalJSON(b []byte) error {
 		return nil
 	case '"':
 		return json.Unmarshal(b, &c.Text)
+	case '{':
+		c.Object = jsontext.Value(b).Clone()
+		return nil
 	}
 	c.Blocks = []Block{}
 	return json.Unmarshal(b, &c.Blocks)
@@ -107,9 +116,33 @@ type Block struct {
 	Thinking  *string `json:"thinking,omitzero"`
 	Signature *string `json:"signature,omitzero"`
 	Data      string  `json:"data,omitzero"`
+	// text citations
+	Citations []Citation `json:"citations,omitzero"`
+	// web_search_result
+	URL              string  `json:"url,omitzero"`
+	PageAge          string  `json:"page_age,omitzero"`
+	EncryptedContent *string `json:"encrypted_content,omitzero"`
 
 	CacheControl *CacheControl             `json:"cache_control,omitzero"`
 	Extra        map[string]jsontext.Value `json:",embed"`
+}
+
+// Citation is a citation of a text block, such as a
+// web_search_result_location.
+type Citation struct {
+	Type           string                    `json:"type"`
+	URL            string                    `json:"url,omitzero"`
+	Title          string                    `json:"title,omitzero"`
+	CitedText      string                    `json:"cited_text,omitzero"`
+	EncryptedIndex *string                   `json:"encrypted_index,omitzero"`
+	Extra          map[string]jsontext.Value `json:",embed"`
+}
+
+// SearchError is the content of a web_search_tool_result whose search
+// failed.
+type SearchError struct {
+	Type      string `json:"type"`
+	ErrorCode string `json:"error_code"`
 }
 
 // Source is the content of an image or document block.
@@ -182,6 +215,12 @@ type Usage struct {
 	CacheReadInputTokens     int64          `json:"cache_read_input_tokens"`
 	CacheCreation            *CacheCreation `json:"cache_creation,omitzero"`
 	OutputTokens             int64          `json:"output_tokens"`
+	ServerToolUse            *ServerToolUse `json:"server_tool_use,omitzero"`
+}
+
+// ServerToolUse counts the server tool calls of a response.
+type ServerToolUse struct {
+	WebSearchRequests int64 `json:"web_search_requests"`
 }
 
 // CacheCreation splits cache writes by lifetime.
@@ -203,13 +242,14 @@ type StreamEvent struct {
 
 // Delta is the delta of a content_block_delta or message_delta event.
 type Delta struct {
-	Type         string  `json:"type,omitzero"`
-	Text         string  `json:"text,omitzero"`
-	Thinking     string  `json:"thinking,omitzero"`
-	Signature    string  `json:"signature,omitzero"`
-	PartialJSON  *string `json:"partial_json,omitzero"`
-	StopReason   *string `json:"stop_reason,omitzero"`
-	StopSequence *string `json:"stop_sequence,omitzero"`
+	Type         string    `json:"type,omitzero"`
+	Text         string    `json:"text,omitzero"`
+	Thinking     string    `json:"thinking,omitzero"`
+	Signature    string    `json:"signature,omitzero"`
+	PartialJSON  *string   `json:"partial_json,omitzero"`
+	StopReason   *string   `json:"stop_reason,omitzero"`
+	StopSequence *string   `json:"stop_sequence,omitzero"`
+	Citation     *Citation `json:"citation,omitzero"`
 }
 
 // ErrorResponse is an error response body.

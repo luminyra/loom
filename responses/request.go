@@ -3,6 +3,7 @@ package responses
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"strings"
 
 	"github.com/luminyra/loom"
@@ -52,6 +53,12 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 	}
 	var server []Tool
 	for _, t := range w.Tools {
+		if isSearchTool(t.Type) {
+			if r.WebSearch == nil {
+				r.WebSearch = decodeSearchTool(t)
+			}
+			continue
+		}
 		if t.Type != "function" {
 			server = append(server, t)
 			continue
@@ -63,6 +70,21 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 		return nil, err
 	}
 	r.ToolChoice = tc
+	extra := w.Extra
+	if ws := r.WebSearch; ws != nil {
+		only := len(r.Tools) == 0 && len(server) == 0
+		if searchChoice(w.ToolChoice) || (only && tc != nil && tc.Mode == loom.ToolRequired) {
+			ws.Required, r.ToolChoice = true, nil
+		}
+		if v, ok := extra["max_tool_calls"]; ok {
+			var n int
+			if json.Unmarshal(v, &n) == nil && n > 0 {
+				ws.MaxUses = n
+				extra = maps.Clone(extra)
+				delete(extra, "max_tool_calls")
+			}
+		}
+	}
 	if w.Input.Items == nil && w.Input.Text != "" {
 		r.Messages = []loom.Message{{Role: loom.RoleUser, Parts: []loom.Part{loom.Text(w.Input.Text)}}}
 	}
@@ -71,7 +93,6 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 			return nil, err
 		}
 	}
-	extra := w.Extra
 	if len(server) > 0 {
 		if extra == nil {
 			extra = map[string]jsontext.Value{}
@@ -295,7 +316,18 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 		}
 		w.Tools = append(w.Tools, Tool{Type: "function", Name: t.Name, Description: t.Description, Parameters: params, Strict: new(t.Strict != nil && *t.Strict)})
 	}
-	if tc := r.ToolChoice; tc != nil {
+	ws := r.WebSearch
+	if ws != nil {
+		w.Tools = append(w.Tools, encodeSearchTool(ws))
+		w.Include = append(w.Include, sourcesInclude)
+	}
+	if tc := r.ToolChoice; ws != nil && ws.Required && (tc == nil || tc.Mode == loom.ToolAuto || tc.Mode == loom.ToolRequired) {
+		if len(r.Tools) == 0 {
+			w.ToolChoice = jsontext.Value(`"required"`)
+		} else {
+			w.ToolChoice = jsontext.Value(`{"type":"web_search"}`)
+		}
+	} else if tc != nil {
 		switch tc.Mode {
 		case loom.ToolAuto:
 			w.ToolChoice = jsontext.Value(`"auto"`)
@@ -332,8 +364,14 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 	if err := opts.LoseExtra(name, r.Extra); err != nil {
 		return nil, err
 	}
+	if ws != nil && ws.MaxUses > 0 {
+		w.Extra = map[string]jsontext.Value{}
+		w.Extra["max_tool_calls"], _ = wire.Marshal(ws.MaxUses)
+	}
 	if extra := r.Extra.For(name); len(extra) > 0 {
-		w.Extra = make(map[string]jsontext.Value, len(extra))
+		if w.Extra == nil {
+			w.Extra = make(map[string]jsontext.Value, len(extra))
+		}
 		for k, v := range extra {
 			if k == serverToolsKey {
 				var server []Tool

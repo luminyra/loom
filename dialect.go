@@ -129,7 +129,8 @@ const (
 	// EventStart opens the response, with ID, Model and Created.
 	EventStart EventKind = iota + 1
 	// EventPartStart opens part Index of kind Part. A tool call has ID and
-	// Name; a redacted thinking part has Signature.
+	// Name; a redacted thinking part has Signature; a web search part has
+	// its whole Search, and no deltas.
 	EventPartStart
 	// EventText appends Text to a text part.
 	EventText
@@ -148,6 +149,9 @@ const (
 	EventStop
 	// EventError reports an error after the stream started, in Err.
 	EventError
+	// EventCitation adds Citation to text part Index, which may still be
+	// open or already stopped. Its span counts from the start of the part.
+	EventCitation
 )
 
 // Event is one step of a streamed response.
@@ -166,6 +170,10 @@ type Event struct {
 	StopSequence string
 	RawStop      string
 	Err          *Error
+	// Search is the search of a web search part's EventPartStart.
+	Search *Search
+	// Citation is the citation of an EventCitation.
+	Citation *Citation
 }
 
 // StreamDecoder turns a dialect's server-sent events into [Event] values.

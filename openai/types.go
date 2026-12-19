@@ -23,8 +23,45 @@ type Request struct {
 	Stream              bool            `json:"stream,omitzero"`
 	StreamOptions       *StreamOptions  `json:"stream_options,omitzero"`
 	User                string          `json:"user,omitzero"`
+	// WebSearchOptions turns on the web search of OpenAI's search models.
+	WebSearchOptions *WebSearchOptions `json:"web_search_options,omitzero"`
 	// Extra holds every other member, such as seed or n.
 	Extra map[string]jsontext.Value `json:",embed"`
+}
+
+// WebSearchOptions configures web search.
+type WebSearchOptions struct {
+	SearchContextSize string                    `json:"search_context_size,omitzero"`
+	UserLocation      *UserLocation             `json:"user_location,omitzero"`
+	Extra             map[string]jsontext.Value `json:",embed"`
+}
+
+// UserLocation is the approximate location of a web search's user.
+type UserLocation struct {
+	Type        string       `json:"type"`
+	Approximate *Approximate `json:"approximate,omitzero"`
+}
+
+// Approximate is an approximate location.
+type Approximate struct {
+	Country  string `json:"country,omitzero"`
+	Region   string `json:"region,omitzero"`
+	City     string `json:"city,omitzero"`
+	Timezone string `json:"timezone,omitzero"`
+}
+
+// Annotation annotates a message's content, such as with a url_citation.
+type Annotation struct {
+	Type        string       `json:"type"`
+	URLCitation *URLCitation `json:"url_citation,omitzero"`
+}
+
+// URLCitation cites a web page for a span of the content, in code points.
+type URLCitation struct {
+	StartIndex int    `json:"start_index"`
+	EndIndex   int    `json:"end_index"`
+	URL        string `json:"url"`
+	Title      string `json:"title,omitzero"`
 }
 
 // StreamOptions configures a streamed response.
@@ -45,6 +82,8 @@ type Message struct {
 	// Reasoning is the reasoning text that OpenRouter and some others use
 	// instead of reasoning_content.
 	Reasoning string `json:"reasoning,omitzero"`
+	// Annotations are a response message's citations.
+	Annotations []Annotation `json:"annotations,omitzero"`
 }
 
 // Content is a message's content: either a string or an array of parts.
@@ -201,12 +240,13 @@ type ChunkChoice struct {
 
 // Delta is the new content of a chunk.
 type Delta struct {
-	Role             string     `json:"role,omitzero"`
-	Content          *string    `json:"content,omitzero"`
-	ReasoningContent string     `json:"reasoning_content,omitzero"`
-	Reasoning        string     `json:"reasoning,omitzero"`
-	Refusal          string     `json:"refusal,omitzero"`
-	ToolCalls        []ToolCall `json:"tool_calls,omitzero"`
+	Role             string       `json:"role,omitzero"`
+	Content          *string      `json:"content,omitzero"`
+	ReasoningContent string       `json:"reasoning_content,omitzero"`
+	Reasoning        string       `json:"reasoning,omitzero"`
+	Refusal          string       `json:"refusal,omitzero"`
+	ToolCalls        []ToolCall   `json:"tool_calls,omitzero"`
+	Annotations      []Annotation `json:"annotations,omitzero"`
 }
 
 // ErrorResponse is an error response body.

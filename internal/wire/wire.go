@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Frame writes one server-sent event with an optional event type. data must
@@ -112,3 +113,7 @@ func Ptr[T any](v T) *T { return new(v) }
 
 // Marshal encodes v with object members in a stable order.
 func Marshal(v any) ([]byte, error) { return json.Marshal(v, json.Deterministic(true)) }
+
+// RuneLen returns the number of Unicode code points of s, the unit of
+// citation offsets.
+func RuneLen(s string) int { return utf8.RuneCountInString(s) }

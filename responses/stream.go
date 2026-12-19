@@ -18,6 +18,7 @@ func (API) NewStreamDecoder() loom.StreamDecoder {
 }
 
 type decoder struct {
+	cited   map[string]bool // text parts whose annotations arrived as events
 	started bool
 	stopped bool
 	next    int
@@ -85,8 +86,27 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			return err
 		}
 		return emit(loom.Event{Kind: loom.EventText, Index: d.parts[k], Text: ev.Delta})
+	case "response.output_text.annotation.added":
+		k := key("t", ev.OutputIndex, ev.ContentIndex)
+		i, ok := d.parts[k]
+		var a Annotation
+		if !ok || json.Unmarshal(ev.Annotation, &a) != nil || a.Type != "url_citation" {
+			return nil
+		}
+		if d.cited == nil {
+			d.cited = map[string]bool{}
+		}
+		d.cited[k] = true
+		c := decodeCitation(a)
+		return emit(loom.Event{Kind: loom.EventCitation, Index: i, Citation: &c})
 	case "response.content_part.done":
-		return d.closePart(key("t", ev.OutputIndex, ev.ContentIndex), emit)
+		k := key("t", ev.OutputIndex, ev.ContentIndex)
+		if ev.Part != nil {
+			if err := d.cite(k, ev.Part.Annotations, emit); err != nil {
+				return err
+			}
+		}
+		return d.closePart(k, emit)
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
 		k := key("r", ev.OutputIndex, 0)
 		if err := d.open(k, loom.Event{Part: loom.PartThinking}, emit); err != nil {
@@ -150,10 +170,23 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			return d.closePart(k, emit)
 		case "message":
 			for c := range len(it.Content.Parts) + 1 {
-				if err := d.closePart(key("t", ev.OutputIndex, c), emit); err != nil {
+				k := key("t", ev.OutputIndex, c)
+				if c < len(it.Content.Parts) {
+					if err := d.cite(k, it.Content.Parts[c].Annotations, emit); err != nil {
+						return err
+					}
+				}
+				if err := d.closePart(k, emit); err != nil {
 					return err
 				}
 			}
+		case "web_search_call":
+			i := d.next
+			d.next++
+			if err := emit(loom.Event{Kind: loom.EventPartStart, Index: i, Part: loom.PartWebSearch, Search: decodeSearch(*it)}); err != nil {
+				return err
+			}
+			return emit(loom.Event{Kind: loom.EventPartStop, Index: i})
 		}
 	case "response.completed", "response.incomplete":
 		if ev.Response == nil || d.stopped {
@@ -183,6 +216,21 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	case "error":
 		d.stopped = true
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: errorKind(ev.Code), Message: ev.Message, Type: ev.Code}})
+	}
+	return nil
+}
+
+// cite emits the url_citation annotations of an open text part that its
+// stream did not announce one by one.
+func (d *decoder) cite(k string, annotations []jsontext.Value, emit func(loom.Event) error) error {
+	i, ok := d.parts[k]
+	if !ok || d.cited[k] {
+		return nil
+	}
+	for _, c := range decodeCitations(annotations) {
+		if err := emit(loom.Event{Kind: loom.EventCitation, Index: i, Citation: &c}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -244,32 +292,38 @@ type encoder struct {
 	cur     *current
 	usage   loom.Usage
 	stop    loom.StopReason
+	// texts maps the IR index of a finished text part to its output index.
+	texts map[int]int
 }
 
 // current is the output item being streamed.
 type current struct {
-	index int // IR part index
-	kind  loom.PartKind
-	out   int // output index
-	item  Item
-	text  strings.Builder
-	sig   loom.Signature
+	index       int // IR part index
+	kind        loom.PartKind
+	out         int // output index
+	item        Item
+	text        strings.Builder
+	sig         loom.Signature
+	search      *loom.Search
+	annotations []jsontext.Value
 }
 
 type frame struct {
-	Type           string    `json:"type"`
-	SequenceNumber int       `json:"sequence_number"`
-	Response       *Response `json:"response,omitzero"`
-	OutputIndex    *int      `json:"output_index,omitzero"`
-	ItemID         string    `json:"item_id,omitzero"`
-	ContentIndex   *int      `json:"content_index,omitzero"`
-	SummaryIndex   *int      `json:"summary_index,omitzero"`
-	Item           *Item     `json:"item,omitzero"`
-	Part           *Part     `json:"part,omitzero"`
-	Delta          *string   `json:"delta,omitzero"`
-	Text           *string   `json:"text,omitzero"`
-	Arguments      *string   `json:"arguments,omitzero"`
-	Logprobs       []any     `json:"logprobs,omitzero"`
+	Type            string         `json:"type"`
+	SequenceNumber  int            `json:"sequence_number"`
+	Response        *Response      `json:"response,omitzero"`
+	OutputIndex     *int           `json:"output_index,omitzero"`
+	ItemID          string         `json:"item_id,omitzero"`
+	ContentIndex    *int           `json:"content_index,omitzero"`
+	SummaryIndex    *int           `json:"summary_index,omitzero"`
+	Item            *Item          `json:"item,omitzero"`
+	Part            *Part          `json:"part,omitzero"`
+	Delta           *string        `json:"delta,omitzero"`
+	Text            *string        `json:"text,omitzero"`
+	Arguments       *string        `json:"arguments,omitzero"`
+	Logprobs        []any          `json:"logprobs,omitzero"`
+	AnnotationIndex *int           `json:"annotation_index,omitzero"`
+	Annotation      jsontext.Value `json:"annotation,omitzero"`
 }
 
 var zero = 0
@@ -342,6 +396,8 @@ func (e *encoder) Encode(ev loom.Event) error {
 		if e.cur != nil && e.cur.index == ev.Index {
 			return e.finish()
 		}
+	case loom.EventCitation:
+		return e.cite(ev)
 	case loom.EventUsage:
 		e.usage = ev.Usage
 	case loom.EventStop:
@@ -357,6 +413,31 @@ func (e *encoder) Encode(ev loom.Event) error {
 		return e.emit(frame{Type: "response.failed", Response: r})
 	}
 	return nil
+}
+
+// cite adds a citation to a text part, the open one or one finished, and
+// announces it.
+func (e *encoder) cite(ev loom.Event) error {
+	if ev.Citation == nil {
+		return nil
+	}
+	a := encodeCitation(*ev.Citation)
+	var id string
+	var out, n int
+	if c := e.cur; c != nil && c.index == ev.Index && c.kind == loom.PartText {
+		n = len(c.annotations)
+		c.annotations = append(c.annotations, a)
+		id, out = c.item.ID, c.out
+	} else if o, ok := e.texts[ev.Index]; ok {
+		it := &e.output[o]
+		parts := it.Content.Parts
+		n = len(parts[0].Annotations)
+		parts[0].Annotations = append(parts[0].Annotations, a)
+		id, out = it.ID, o
+	} else {
+		return nil
+	}
+	return e.emit(frame{Type: "response.output_text.annotation.added", ItemID: id, OutputIndex: &out, ContentIndex: &zero, AnnotationIndex: &n, Annotation: a})
 }
 
 func errorCode(k loom.ErrorKind) string {
@@ -403,6 +484,13 @@ func (e *encoder) open(index int, kind loom.PartKind, ev loom.Event) error {
 		}
 		c.item = callItem(itemID("fc_", e.id, c.out), "in_progress", callID, ev.Name, "")
 		return e.emit(frame{Type: "response.output_item.added", OutputIndex: &c.out, Item: &c.item})
+	case loom.PartWebSearch:
+		c.search = ev.Search
+		c.item = searchItem(itemID("ws_", e.id, c.out), "in_progress", ev.Search)
+		if err := e.emit(frame{Type: "response.output_item.added", OutputIndex: &c.out, Item: &c.item}); err != nil {
+			return err
+		}
+		return e.emit(frame{Type: "response.web_search_call.in_progress", ItemID: c.item.ID, OutputIndex: &c.out})
 	default:
 		c.kind = loom.PartText
 		c.item = messageItem(itemID("msg_", e.id, c.out), "in_progress", nil)
@@ -441,8 +529,21 @@ func (e *encoder) finish() error {
 		if err := e.emit(frame{Type: "response.function_call_arguments.done", ItemID: c.item.ID, OutputIndex: &c.out, Arguments: done.Arguments}); err != nil {
 			return err
 		}
+	case loom.PartWebSearch:
+		if err := e.emit(frame{Type: "response.web_search_call.completed", ItemID: c.item.ID, OutputIndex: &c.out}); err != nil {
+			return err
+		}
+		done = searchItem(c.item.ID, "completed", c.search)
 	default:
-		part := Part{Type: "output_text", Text: &text, Annotations: []jsontext.Value{}}
+		annotations := c.annotations
+		if annotations == nil {
+			annotations = []jsontext.Value{}
+		}
+		part := Part{Type: "output_text", Text: &text, Annotations: annotations}
+		if e.texts == nil {
+			e.texts = map[int]int{}
+		}
+		e.texts[c.index] = c.out
 		if err := e.emit(frame{Type: "response.output_text.done", ItemID: c.item.ID, OutputIndex: &c.out, ContentIndex: &zero, Text: &text, Logprobs: []any{}}); err != nil {
 			return err
 		}

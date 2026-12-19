@@ -1,2 +1,2 @@
-response {Input:120 CacheRead:200 CacheWrite5m:30 CacheWrite1h:0 Output:45 Reasoning:0}
-stream   {Input:120 CacheRead:200 CacheWrite5m:30 CacheWrite1h:0 Output:52 Reasoning:0}
+response {Input:120 CacheRead:200 CacheWrite5m:30 CacheWrite1h:0 Output:45 Reasoning:0 WebSearches:0}
+stream   {Input:120 CacheRead:200 CacheWrite5m:30 CacheWrite1h:0 Output:52 Reasoning:0 WebSearches:0}

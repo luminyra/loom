@@ -67,6 +67,9 @@
         ]
       },
       "strict": false
+    },
+    {
+      "type": "web_search"
     }
   ],
   "tool_choice": "auto",
@@ -78,6 +81,7 @@
   },
   "store": false,
   "include": [
-    "reasoning.encrypted_content"
+    "reasoning.encrypted_content",
+    "web_search_call.action.sources"
   ]
 }

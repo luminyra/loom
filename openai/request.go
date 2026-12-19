@@ -58,6 +58,13 @@ func (Chat) DecodeRequest(body []byte) (*loom.Request, error) {
 	if r.ToolChoice, err = decodeToolChoice(w.ToolChoice); err != nil {
 		return nil, err
 	}
+	if o := w.WebSearchOptions; o != nil {
+		r.WebSearch = &loom.WebSearch{ContextSize: o.SearchContextSize}
+		if l := o.UserLocation; l != nil && l.Approximate != nil {
+			a := l.Approximate
+			r.WebSearch.Location = &loom.Location{Country: a.Country, Region: a.Region, City: a.City, Timezone: a.Timezone}
+		}
+	}
 	for _, m := range w.Messages {
 		switch m.Role {
 		case "system", "developer":
@@ -233,6 +240,13 @@ func (c Chat) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error)
 	}
 	for _, t := range r.Tools {
 		w.Tools = append(w.Tools, Tool{Type: "function", Function: FunctionDef{Name: t.Name, Description: t.Description, Parameters: t.Parameters, Strict: t.Strict}})
+	}
+	if ws := r.WebSearch; ws != nil {
+		o, err := encodeSearchOptions(ws, opts)
+		if err != nil {
+			return nil, err
+		}
+		w.WebSearchOptions = o
 	}
 	if tc := r.ToolChoice; tc != nil {
 		switch tc.Mode {
@@ -412,4 +426,24 @@ func newNamedChoice(name string) namedChoice {
 	c := namedChoice{Type: "function"}
 	c.Function.Name = name
 	return c
+}
+
+// encodeSearchOptions renders web search as web_search_options, which has
+// no domain filters, search cap or forced search.
+func encodeSearchOptions(ws *loom.WebSearch, opts *loom.Options) (*WebSearchOptions, error) {
+	if len(ws.AllowedDomains)+len(ws.BlockedDomains) > 0 {
+		if err := opts.Lose("web search domains"); err != nil {
+			return nil, err
+		}
+	}
+	if ws.MaxUses > 0 {
+		if err := opts.Lose("web search max uses"); err != nil {
+			return nil, err
+		}
+	}
+	o := &WebSearchOptions{SearchContextSize: ws.ContextSize}
+	if l := ws.Location; l != nil {
+		o.UserLocation = &UserLocation{Type: "approximate", Approximate: &Approximate{Country: l.Country, Region: l.Region, City: l.City, Timezone: l.Timezone}}
+	}
+	return o, nil
 }

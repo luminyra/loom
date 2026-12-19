@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/luminyra/loom"
 	"github.com/luminyra/loom/internal/wire"
@@ -23,10 +24,19 @@ type decoder struct {
 	stopped bool
 	open    map[int]bool
 	skip    map[int]bool
-	usage   loom.Usage
-	stop    loom.StopReason
-	seq     string
-	raw     string
+	// uses holds the open server_tool_use blocks of web searches by index,
+	// and queries their queries by ID.
+	uses    map[int]*pendingSearch
+	queries map[string]string
+	// texts counts the code points of open text blocks; cites holds their
+	// citations, sent when they stop.
+	texts    map[int]int
+	cites    map[int][]loom.Citation
+	searches int64
+	usage    loom.Usage
+	stop     loom.StopReason
+	seq      string
+	raw      string
 }
 
 func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
@@ -59,6 +69,10 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		switch b.Type {
 		case "text":
 			start.Part = loom.PartText
+			if d.texts == nil {
+				d.texts = map[int]int{}
+			}
+			d.texts[ev.Index] = wire.RuneLen(b.Text)
 			if b.Text != "" {
 				initial = loom.Event{Kind: loom.EventText, Index: ev.Index, Text: b.Text}
 			}
@@ -70,7 +84,15 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		case "redacted_thinking":
 			start.Part = loom.PartRedactedThinking
 			start.Signature = loom.ParseSignature(name, b.Data)
-		case "tool_use", "server_tool_use":
+		case "server_tool_use", searchResult:
+			if b.Type == searchResult || b.Name == searchTool {
+				return d.search(ev.Index, b, emit)
+			}
+			start.Part, start.ID, start.Name = loom.PartToolCall, b.ID, b.Name
+			if len(b.Input) > 0 && string(b.Input) != "{}" {
+				initial = loom.Event{Kind: loom.EventArgs, Index: ev.Index, Text: string(b.Input)}
+			}
+		case "tool_use":
 			start.Part, start.ID, start.Name = loom.PartToolCall, b.ID, b.Name
 			if len(b.Input) > 0 && string(b.Input) != "{}" {
 				initial = loom.Event{Kind: loom.EventArgs, Index: ev.Index, Text: string(b.Input)}
@@ -90,13 +112,30 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			return emit(initial)
 		}
 	case "content_block_delta":
+		if u := d.uses[ev.Index]; u != nil && ev.Delta != nil {
+			if dl := ev.Delta; dl.PartialJSON != nil {
+				u.input.WriteString(*dl.PartialJSON)
+			}
+			return nil
+		}
 		if d.skip[ev.Index] || ev.Delta == nil {
 			return nil
 		}
 		dl := ev.Delta
 		switch dl.Type {
 		case "text_delta":
+			if d.texts != nil {
+				d.texts[ev.Index] += wire.RuneLen(dl.Text)
+			}
 			return emit(loom.Event{Kind: loom.EventText, Index: ev.Index, Text: dl.Text})
+		case "citations_delta":
+			if c := dl.Citation; c != nil && c.Type == searchLocation {
+				if d.cites == nil {
+					d.cites = map[int][]loom.Citation{}
+				}
+				d.cites[ev.Index] = append(d.cites[ev.Index], loom.Citation{URL: c.URL, Title: c.Title, Snippet: c.CitedText})
+			}
+			return nil
 		case "thinking_delta":
 			return emit(loom.Event{Kind: loom.EventThinking, Index: ev.Index, Text: dl.Thinking})
 		case "signature_delta":
@@ -107,8 +146,19 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			}
 		}
 	case "content_block_stop":
+		if u := d.uses[ev.Index]; u != nil {
+			delete(d.uses, ev.Index)
+			if d.queries == nil {
+				d.queries = map[string]string{}
+			}
+			d.queries[u.id] = searchQuery(jsontext.Value(u.input.String()))
+			return nil
+		}
 		if d.skip[ev.Index] || !d.open[ev.Index] {
 			return nil
+		}
+		if err := d.cite(ev.Index, emit); err != nil {
+			return err
 		}
 		delete(d.open, ev.Index)
 		return emit(loom.Event{Kind: loom.EventPartStop, Index: ev.Index})
@@ -120,6 +170,9 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		if u := ev.Usage; u != nil {
 			next := decodeUsage(*u)
 			d.usage.Output = next.Output
+			if next.WebSearches > 0 {
+				d.usage.WebSearches = next.WebSearches
+			}
 			if next.Input > 0 {
 				d.usage.Input = next.Input
 			}
@@ -147,11 +200,66 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	return nil
 }
 
+// pendingSearch is the server_tool_use block of a web search.
+type pendingSearch struct {
+	id    string
+	input strings.Builder
+}
+
+// search handles the two blocks of a web search: it keeps the query of
+// the server_tool_use and sends the search whole with its result.
+func (d *decoder) search(index int, b *Block, emit func(loom.Event) error) error {
+	d.skip[index] = true
+	if b.Type == "server_tool_use" {
+		if d.uses == nil {
+			d.uses = map[int]*pendingSearch{}
+		}
+		u := &pendingSearch{id: b.ID}
+		if len(b.Input) > 0 && string(b.Input) != "{}" {
+			u.input.Write(b.Input)
+		}
+		d.uses[index] = u
+		d.searches++
+		return nil
+	}
+	s := &loom.Search{ID: b.ToolUseID, Query: d.queries[b.ToolUseID]}
+	fillSearch(s, b.Content)
+	if err := emit(loom.Event{Kind: loom.EventPartStart, Index: index, Part: loom.PartWebSearch, Search: s}); err != nil {
+		return err
+	}
+	return emit(loom.Event{Kind: loom.EventPartStop, Index: index})
+}
+
+// cite sends the citations of a text block as it stops, bound to the
+// whole block.
+func (d *decoder) cite(index int, emit func(loom.Event) error) error {
+	cs := d.cites[index]
+	delete(d.cites, index)
+	n := d.texts[index]
+	delete(d.texts, index)
+	for _, c := range cs {
+		c.End = n
+		if err := emit(loom.Event{Kind: loom.EventCitation, Index: index, Citation: &c}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (d *decoder) finish(emit func(loom.Event) error) error {
 	if d.stopped {
 		return nil
 	}
+	if d.usage.WebSearches == 0 && d.searches > 0 {
+		d.usage.WebSearches = d.searches
+		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: d.usage}); err != nil {
+			return err
+		}
+	}
 	for _, i := range slices.Sorted(maps.Keys(d.open)) {
+		if err := d.cite(i, emit); err != nil {
+			return err
+		}
 		if err := emit(loom.Event{Kind: loom.EventPartStop, Index: i}); err != nil {
 			return err
 		}
@@ -198,6 +306,8 @@ type encoder struct {
 	usage   loom.Usage
 	stop    loom.StopReason
 	seq     string
+	// text is the text of the open text block.
+	text strings.Builder
 }
 
 type startEvent struct {
@@ -230,6 +340,11 @@ type signatureDelta struct {
 type jsonDelta struct {
 	Type        string `json:"type"`
 	PartialJSON string `json:"partial_json"`
+}
+
+type citationsDelta struct {
+	Type     string   `json:"type"`
+	Citation Citation `json:"citation"`
 }
 
 type thinkingBlock struct {
@@ -289,9 +404,21 @@ func (e *encoder) Encode(ev loom.Event) error {
 	}
 	switch ev.Kind {
 	case loom.EventPartStart:
+		if ev.Part == loom.PartWebSearch {
+			return e.search(ev.Search)
+		}
 		return e.open1(ev.Index, ev.Part, ev)
+	case loom.EventCitation:
+		if b, ok := e.blocks[ev.Index]; ok && b.kind == loom.PartText && ev.Index == e.open && ev.Citation != nil {
+			c := encodeCitation(*ev.Citation, spanText(e.text.String(), *ev.Citation))
+			return wire.JSONFrame(e.w, "content_block_delta", &blockEvent{Type: "content_block_delta", Index: b.index, Delta: citationsDelta{"citations_delta", c}})
+		}
 	case loom.EventText:
-		return e.delta(ev.Index, loom.PartText, textDelta{"text_delta", ev.Text})
+		if err := e.delta(ev.Index, loom.PartText, textDelta{"text_delta", ev.Text}); err != nil {
+			return err
+		}
+		e.text.WriteString(ev.Text)
+		return nil
 	case loom.EventThinking:
 		return e.delta(ev.Index, loom.PartThinking, thinkingDelta{"thinking_delta", ev.Text})
 	case loom.EventSignature:
@@ -322,6 +449,7 @@ func (e *encoder) open1(index int, kind loom.PartKind, ev loom.Event) error {
 	}
 	b := block{index: e.next, kind: kind}
 	e.next++
+	e.text.Reset()
 	e.blocks[index] = b
 	e.open = index
 	var cb any
@@ -342,6 +470,34 @@ func (e *encoder) open1(index int, kind loom.PartKind, ev loom.Event) error {
 		cb = textDelta{Type: "text"}
 	}
 	return wire.JSONFrame(e.w, "content_block_start", &blockEvent{Type: "content_block_start", Index: b.index, ContentBlock: cb})
+}
+
+// search writes a web search as a server_tool_use block, whose input
+// streams the query, and its web_search_tool_result block.
+func (e *encoder) search(s *loom.Search) error {
+	if err := e.closeBlock(); err != nil {
+		return err
+	}
+	if s == nil {
+		s = &loom.Search{}
+	}
+	use, result := searchBlocks(s, e.next)
+	input := string(use.Input)
+	use.Input = jsontext.Value("{}")
+	frames := []blockEvent{
+		{Type: "content_block_start", Index: e.next, ContentBlock: use},
+		{Type: "content_block_delta", Index: e.next, Delta: jsonDelta{"input_json_delta", input}},
+		{Type: "content_block_stop", Index: e.next},
+		{Type: "content_block_start", Index: e.next + 1, ContentBlock: result},
+		{Type: "content_block_stop", Index: e.next + 1},
+	}
+	e.next += 2
+	for i := range frames {
+		if err := wire.JSONFrame(e.w, frames[i].Type, &frames[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *encoder) delta(index int, kind loom.PartKind, delta any) error {

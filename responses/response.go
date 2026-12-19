@@ -1,7 +1,6 @@
 package responses
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strconv"
 	"time"
@@ -29,7 +28,9 @@ func decodeResponse(w *Response) *loom.Response {
 			for _, p := range it.Content.Parts {
 				switch p.Type {
 				case "output_text":
-					r.Parts = append(r.Parts, loom.Text(p.text()))
+					part := loom.Text(p.text())
+					part.Citations = decodeCitations(p.Annotations)
+					r.Parts = append(r.Parts, part)
 				case "refusal":
 					refusal = true
 					r.Parts = append(r.Parts, loom.Text(p.Refusal))
@@ -37,6 +38,8 @@ func decodeResponse(w *Response) *loom.Response {
 			}
 		case "reasoning":
 			r.Parts = append(r.Parts, decodeReasoning(it))
+		case "web_search_call":
+			r.Parts = append(r.Parts, loom.Part{Kind: loom.PartWebSearch, Search: decodeSearch(it)})
 		case "function_call":
 			args := ""
 			if it.Arguments != nil {
@@ -45,6 +48,7 @@ func decodeResponse(w *Response) *loom.Response {
 			r.Parts = append(r.Parts, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: it.CallID, Name: it.Name, Args: wire.ParseArgs(args)}})
 		}
 	}
+	r.Usage.WebSearches = countSearches(w.Output)
 	r.Stop = decodeStop(w.Status, w.IncompleteDetails, r.Parts, refusal)
 	r.RawStop = w.Status
 	if d := w.IncompleteDetails; w.Status == "incomplete" && d != nil && d.Reason != "" {
@@ -133,8 +137,11 @@ func (API) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) 
 			if r.Stop == loom.StopRefusal {
 				text = append(text, Part{Type: "refusal", Refusal: t})
 			} else {
-				text = append(text, Part{Type: "output_text", Text: &t, Annotations: []jsontext.Value{}})
+				text = append(text, Part{Type: "output_text", Text: &t, Annotations: encodeCitations(p.Citations)})
 			}
+		case loom.PartWebSearch:
+			flush()
+			w.Output = append(w.Output, searchItem(itemID("ws_", w.ID, len(w.Output)), "completed", p.Search))
 		case loom.PartThinking, loom.PartRedactedThinking:
 			flush()
 			w.Output = append(w.Output, reasoningItem(itemID("rs_", w.ID, len(w.Output)), p.Text, p.Signature))
@@ -198,12 +205,21 @@ func createdAt(t int64) int64 {
 // ResponseUsage reads the usage of a response body.
 func (API) ResponseUsage(body []byte) (loom.Usage, error) {
 	var w struct {
-		Usage *Usage `json:"usage"`
+		Usage  *Usage `json:"usage"`
+		Output []struct {
+			Type string `json:"type"`
+		} `json:"output"`
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
 	}
-	return decodeUsage(w.Usage), nil
+	u := decodeUsage(w.Usage)
+	for _, it := range w.Output {
+		if it.Type == "web_search_call" {
+			u.WebSearches++
+		}
+	}
+	return u, nil
 }
 
 // DecodeError parses an error response, which has the Chat Completions

@@ -27,7 +27,7 @@ func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	if t := m.ReasoningContent + m.Reasoning; t != "" {
 		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartThinking, Text: t})
 	}
-	r.Parts = append(r.Parts, decodeContent(m.Content)...)
+	r.Parts = append(r.Parts, citeParts(decodeContent(m.Content), m.Annotations)...)
 	if m.Refusal != "" {
 		r.Parts = append(r.Parts, loom.Text(m.Refusal))
 	}
@@ -99,10 +99,15 @@ func encodeUsage(u loom.Usage) *Usage {
 func (Chat) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) {
 	m := Message{Role: "assistant"}
 	var text strings.Builder
+	base := 0
 	for _, p := range r.Parts {
 		switch p.Kind {
 		case loom.PartText:
 			text.WriteString(p.Text)
+			for _, c := range p.Citations {
+				m.Annotations = append(m.Annotations, encodeAnnotation(c, base))
+			}
+			base += wire.RuneLen(p.Text)
 		case loom.PartThinking:
 			m.ReasoningContent += p.Text
 		case loom.PartToolCall:
@@ -111,6 +116,7 @@ func (Chat) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error)
 	}
 	m.Content.Text = text.String()
 	if r.Stop == loom.StopRefusal {
+		m.Annotations = nil
 		m.Refusal, m.Content.Text = m.Content.Text, ""
 	}
 	w := Completion{
@@ -223,4 +229,54 @@ func EncodeError(e *loom.Error) (int, []byte) {
 
 func errorBody(e *loom.Error) ErrorBody {
 	return ErrorBody{Message: e.Message, Type: errorTypes[e.Kind]}
+}
+
+// citeParts binds the url_citation annotations of a message, whose offsets
+// count from the start of its content, to the text parts of that content.
+func citeParts(parts []loom.Part, annotations []Annotation) []loom.Part {
+	if len(annotations) == 0 {
+		return parts
+	}
+	last := -1
+	for i := range parts {
+		if parts[i].Kind == loom.PartText {
+			last = i
+		}
+	}
+	if last < 0 {
+		return parts
+	}
+	for _, a := range annotations {
+		if a.Type != "url_citation" || a.URLCitation == nil {
+			continue
+		}
+		u := a.URLCitation
+		c := loom.Citation{URL: u.URL, Title: u.Title, Start: u.StartIndex, End: u.EndIndex}
+		target, base := last, 0
+		for i := range parts {
+			if parts[i].Kind != loom.PartText {
+				continue
+			}
+			n := wire.RuneLen(parts[i].Text)
+			if c.End == 0 || c.Start < base+n || i == last {
+				target = i
+				break
+			}
+			base += n
+		}
+		if c.End > 0 {
+			c.Start, c.End = max(0, c.Start-base), max(0, c.End-base)
+		}
+		parts[target].Citations = append(parts[target].Citations, c)
+	}
+	return parts
+}
+
+// encodeAnnotation renders a citation of a text part that starts base code
+// points into the content.
+func encodeAnnotation(c loom.Citation, base int) Annotation {
+	if c.End == 0 {
+		base = 0
+	}
+	return Annotation{Type: "url_citation", URLCitation: &URLCitation{StartIndex: c.Start + base, EndIndex: c.End + base, URL: c.URL, Title: c.Title}}
 }

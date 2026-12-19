@@ -12,7 +12,7 @@ import (
 )
 
 // NewStreamDecoder returns a decoder of Chat Completions chunks.
-func (Chat) NewStreamDecoder() loom.StreamDecoder { return &decoder{tool: -1} }
+func (Chat) NewStreamDecoder() loom.StreamDecoder { return &decoder{tool: -1, text: -1} }
 
 type decoder struct {
 	started bool
@@ -23,6 +23,9 @@ type decoder struct {
 	stopped bool
 	done    bool
 	usage   loom.Usage
+	// text is the index of the latest text part, which started base code
+	// points into the content; length counts the content so far.
+	text, base, length int
 }
 
 func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
@@ -87,10 +90,27 @@ func (d *decoder) delta(delta Delta, emit func(loom.Event) error) error {
 		text = *delta.Content + text
 	}
 	if text != "" {
+		if d.open != loom.PartText {
+			d.text, d.base = d.next, d.length
+		}
 		if err := d.ensure(loom.PartText, emit); err != nil {
 			return err
 		}
+		d.length += wire.RuneLen(text)
 		if err := emit(loom.Event{Kind: loom.EventText, Index: d.index, Text: text}); err != nil {
+			return err
+		}
+	}
+	for _, a := range delta.Annotations {
+		if a.Type != "url_citation" || a.URLCitation == nil || d.text < 0 {
+			continue
+		}
+		u := a.URLCitation
+		c := loom.Citation{URL: u.URL, Title: u.Title, Start: u.StartIndex, End: u.EndIndex}
+		if c.End > 0 {
+			c.Start, c.End = max(0, c.Start-d.base), max(0, c.End-d.base)
+		}
+		if err := emit(loom.Event{Kind: loom.EventCitation, Index: d.text, Citation: &c}); err != nil {
 			return err
 		}
 	}
@@ -175,6 +195,10 @@ type encoder struct {
 	started      bool
 	stopped      bool
 	closed       bool
+	// bases maps a text part to the code points of content before it;
+	// length counts the content sent.
+	bases  map[int]int
+	length int
 }
 
 func (e *encoder) chunk(delta Delta, finish *string) error {
@@ -213,6 +237,12 @@ func (e *encoder) Encode(ev loom.Event) error {
 		}
 		return e.start(ev.ID, ev.Model, ev.Created)
 	case loom.EventPartStart:
+		if ev.Part == loom.PartText {
+			if e.bases == nil {
+				e.bases = map[int]int{}
+			}
+			e.bases[ev.Index] = e.length
+		}
 		if ev.Part != loom.PartToolCall {
 			return nil
 		}
@@ -227,8 +257,24 @@ func (e *encoder) Encode(ev loom.Event) error {
 		}
 		return e.chunk(Delta{ToolCalls: []ToolCall{{Index: &i, ID: id, Type: "function", Function: FunctionCall{Name: ev.Name}}}}, nil)
 	case loom.EventText:
+		if e.bases == nil {
+			e.bases = map[int]int{}
+		}
+		if _, ok := e.bases[ev.Index]; !ok {
+			e.bases[ev.Index] = e.length
+		}
+		e.length += wire.RuneLen(ev.Text)
 		t := ev.Text
 		return e.chunk(Delta{Content: &t}, nil)
+	case loom.EventCitation:
+		if ev.Citation == nil {
+			return nil
+		}
+		base, ok := e.bases[ev.Index]
+		if !ok {
+			base = e.length
+		}
+		return e.chunk(Delta{Annotations: []Annotation{encodeAnnotation(*ev.Citation, base)}}, nil)
 	case loom.EventThinking:
 		return e.chunk(Delta{ReasoningContent: ev.Text}, nil)
 	case loom.EventArgs:

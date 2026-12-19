@@ -17,6 +17,13 @@ func (Messages) DecodeResponse(body []byte) (*loom.Response, error) {
 		return nil, loom.Malformed(err)
 	}
 	r := &loom.Response{ID: w.ID, Model: w.Model, Parts: decodeBlocks(w.Content), Usage: decodeUsage(w.Usage)}
+	if r.Usage.WebSearches == 0 {
+		for _, p := range r.Parts {
+			if p.Kind == loom.PartWebSearch {
+				r.Usage.WebSearches++
+			}
+		}
+	}
 	r.Stop, r.StopSequence = decodeStop(w.StopReason, w.StopSequence)
 	if w.StopReason != nil {
 		r.RawStop = *w.StopReason
@@ -65,6 +72,9 @@ func encodeStop(s loom.StopReason) string {
 
 func decodeUsage(u Usage) loom.Usage {
 	out := loom.Usage{Input: u.InputTokens, CacheRead: u.CacheReadInputTokens, Output: u.OutputTokens}
+	if s := u.ServerToolUse; s != nil {
+		out.WebSearches = s.WebSearchRequests
+	}
 	if c := u.CacheCreation; c != nil && c.Ephemeral5m+c.Ephemeral1h > 0 {
 		out.CacheWrite5m, out.CacheWrite1h = c.Ephemeral5m, c.Ephemeral1h
 	} else {
@@ -82,6 +92,9 @@ func encodeUsage(u loom.Usage) Usage {
 	}
 	if u.CacheWrite5m+u.CacheWrite1h > 0 {
 		out.CacheCreation = &CacheCreation{Ephemeral5m: u.CacheWrite5m, Ephemeral1h: u.CacheWrite1h}
+	}
+	if u.WebSearches > 0 {
+		out.ServerToolUse = &ServerToolUse{WebSearchRequests: u.WebSearches}
 	}
 	return out
 }
@@ -110,7 +123,10 @@ func responseBlocks(parts []loom.Part) []Block {
 	for _, p := range parts {
 		switch p.Kind {
 		case loom.PartText:
-			blocks = append(blocks, Block{Type: "text", Text: p.Text})
+			blocks = append(blocks, citedBlocks(p)...)
+		case loom.PartWebSearch:
+			use, result := searchBlocks(p.Search, len(blocks))
+			blocks = append(blocks, use, result)
 		case loom.PartThinking:
 			t, sig := p.Text, p.Signature.Wrap(name)
 			blocks = append(blocks, Block{Type: "thinking", Thinking: &t, Signature: &sig})

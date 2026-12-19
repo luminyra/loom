@@ -266,3 +266,65 @@ func indexNL(b []byte) int {
 	}
 	return -1
 }
+
+// Events returns the stream events of a complete response, as a stream of
+// it would carry them: a start, then each part opened, filled in one delta
+// and closed, with the citations of a text part after its text, then the
+// usage and the stop. A gateway that buffers an upstream answer, such as
+// one it completed in several calls, replays it to a streaming client by
+// passing these to the client dialect's [StreamEncoder].
+func Events(r *Response) []Event {
+	events := make([]Event, 0, 4+3*len(r.Parts))
+	events = append(events, Event{Kind: EventStart, ID: r.ID, Model: r.Model, Created: r.Created})
+	for i, p := range r.Parts {
+		start := Event{Kind: EventPartStart, Index: i, Part: p.Kind}
+		switch p.Kind {
+		case PartToolCall:
+			start.ID, start.Name = p.ToolCall.ID, p.ToolCall.Name
+		case PartRedactedThinking:
+			start.Signature = p.Signature
+		case PartWebSearch:
+			start.Search = p.Search
+		}
+		events = append(events, start)
+		switch p.Kind {
+		case PartText:
+			if p.Text != "" {
+				events = append(events, Event{Kind: EventText, Index: i, Text: p.Text})
+			}
+			for j := range p.Citations {
+				events = append(events, Event{Kind: EventCitation, Index: i, Citation: &p.Citations[j]})
+			}
+		case PartThinking:
+			if p.Text != "" {
+				events = append(events, Event{Kind: EventThinking, Index: i, Text: p.Text})
+			}
+			if !p.Signature.IsZero() {
+				events = append(events, Event{Kind: EventSignature, Index: i, Signature: p.Signature})
+			}
+		case PartToolCall:
+			if len(p.ToolCall.Args) > 0 {
+				events = append(events, Event{Kind: EventArgs, Index: i, Text: string(p.ToolCall.Args)})
+			}
+		}
+		events = append(events, Event{Kind: EventPartStop, Index: i})
+	}
+	events = append(events, Event{Kind: EventUsage, Usage: r.Usage},
+		Event{Kind: EventStop, Stop: r.Stop, StopSequence: r.StopSequence, RawStop: r.RawStop})
+	return events
+}
+
+// StreamResponse writes a complete response to w as an event stream of
+// dialect to, the replay of [Events], and flushes w as [TranslateStream]
+// does.
+func StreamResponse(w io.Writer, r *Response, to Dialect, opts Options) error {
+	enc := to.NewStreamEncoder(w, &opts)
+	for _, e := range Events(r) {
+		if err := enc.Encode(e); err != nil {
+			return err
+		}
+	}
+	err := enc.Close()
+	flusher(w)()
+	return err
+}

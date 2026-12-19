@@ -74,6 +74,56 @@ type Item struct {
 	// reasoning
 	Summary          []Part `json:"summary,omitzero"`
 	EncryptedContent string `json:"encrypted_content,omitzero"`
+	// web_search_call
+	Action *Action `json:"action,omitzero"`
+}
+
+// Action is what a web_search_call item did.
+type Action struct {
+	Type    string                    `json:"type"`
+	Query   string                    `json:"query,omitzero"`
+	Queries []string                  `json:"queries,omitzero"`
+	Sources []ActionSource            `json:"sources,omitzero"`
+	Extra   map[string]jsontext.Value `json:",embed"`
+}
+
+// ActionSource is a source a web search consulted.
+type ActionSource struct {
+	Type  string                    `json:"type"`
+	URL   string                    `json:"url,omitzero"`
+	Title string                    `json:"title,omitzero"`
+	Extra map[string]jsontext.Value `json:",embed"`
+}
+
+// Annotation is an annotation of output text, such as a url_citation.
+type Annotation struct {
+	Type       string `json:"type"`
+	StartIndex int    `json:"start_index"`
+	EndIndex   int    `json:"end_index"`
+	URL        string `json:"url,omitzero"`
+	Title      string `json:"title,omitzero"`
+}
+
+// SearchTool holds the members of a web_search tool.
+type SearchTool struct {
+	Filters           *SearchFilters `json:"filters,omitzero"`
+	UserLocation      *UserLocation  `json:"user_location,omitzero"`
+	SearchContextSize string         `json:"search_context_size,omitzero"`
+}
+
+// SearchFilters limit the domains a web search reads.
+type SearchFilters struct {
+	AllowedDomains []string `json:"allowed_domains,omitzero"`
+	BlockedDomains []string `json:"blocked_domains,omitzero"`
+}
+
+// UserLocation is the approximate location of a web search's user.
+type UserLocation struct {
+	Type     string `json:"type,omitzero"`
+	Country  string `json:"country,omitzero"`
+	Region   string `json:"region,omitzero"`
+	City     string `json:"city,omitzero"`
+	Timezone string `json:"timezone,omitzero"`
 }
 
 // Content is a message's content: a string or a list of parts.
@@ -198,20 +248,21 @@ type OutputDetails struct {
 
 // StreamEvent is one event of a streamed response.
 type StreamEvent struct {
-	Type           string    `json:"type"`
-	SequenceNumber int       `json:"sequence_number"`
-	Response       *Response `json:"response,omitzero"`
-	OutputIndex    int       `json:"output_index"`
-	ContentIndex   int       `json:"content_index"`
-	SummaryIndex   int       `json:"summary_index"`
-	ItemID         string    `json:"item_id,omitzero"`
-	Item           *Item     `json:"item,omitzero"`
-	Part           *Part     `json:"part,omitzero"`
-	Delta          string    `json:"delta,omitzero"`
-	Text           string    `json:"text,omitzero"`
-	Arguments      string    `json:"arguments,omitzero"`
-	Code           string    `json:"code,omitzero"`
-	Message        string    `json:"message,omitzero"`
+	Type           string         `json:"type"`
+	SequenceNumber int            `json:"sequence_number"`
+	Response       *Response      `json:"response,omitzero"`
+	OutputIndex    int            `json:"output_index"`
+	ContentIndex   int            `json:"content_index"`
+	SummaryIndex   int            `json:"summary_index"`
+	ItemID         string         `json:"item_id,omitzero"`
+	Item           *Item          `json:"item,omitzero"`
+	Part           *Part          `json:"part,omitzero"`
+	Delta          string         `json:"delta,omitzero"`
+	Text           string         `json:"text,omitzero"`
+	Arguments      string         `json:"arguments,omitzero"`
+	Code           string         `json:"code,omitzero"`
+	Message        string         `json:"message,omitzero"`
+	Annotation     jsontext.Value `json:"annotation,omitzero"`
 }
 
 // ErrorBody describes the error of a failed response.

@@ -15,6 +15,7 @@ loom translates LLM API traffic between provider dialects. An AI gateway uses it
 - **Streams with usage.** `TranslateStream` converts server-sent events as they arrive, flushes after each one and returns normalized `Usage`, with cache reads and cache writes in separate buckets. OpenAI Chat upstreams are asked for usage automatically. A `Summary` names the upstream's response ID, model and stop reason for traces.
 - **Honest about losses.** Features the target cannot express are reported through a callback, or rejected with `Strict`. Requests that need provider-side state fail with `ErrStateful` instead of silently losing context.
 - **Agent-ready.** Tools, reasoning with signatures, images, documents and JSON schema output, with tool call histories repaired for the strict providers.
+- **Web search.** The providers' built-in web search, its results and the citations that bind the answer to them translate between dialects, with the searches counted for billing.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/loom/cover-v4.webp" alt="A shuttle weaves separate threads into a patterned cloth." width="640"></p>
 
@@ -30,7 +31,7 @@ Stream decoding requires a terminal signal. Chat Completions accepts a non-empty
 
 Use loom in a gateway or proxy that puts several LLM providers behind the APIs that clients already speak. It suits a personal or team pool of provider accounts as well as an internal model gateway.
 
-loom covers the chat endpoints: Chat Completions, Responses, Messages and generateContent, and, in the [realtime](#realtime-voice) package, the realtime voice APIs. Other endpoints, such as embeddings, images or token counting, should be passed through only to an upstream of the same dialect. loom does not disguise clients, manage sessions or call providers, and it does not convert audio or the providers' built-in server tools between dialects.
+loom covers the chat endpoints: Chat Completions, Responses, Messages and generateContent, and, in the [realtime](#realtime-voice) package, the realtime voice APIs. Other endpoints, such as embeddings, images or token counting, should be passed through only to an upstream of the same dialect. loom does not disguise clients, manage sessions or call providers, and it does not convert audio or the providers' built-in server tools between dialects, except [web search](#web-search).
 
 ## Install
 
@@ -155,6 +156,21 @@ span.SetAttributes(
 
 `RawStop` is OpenAI Chat's `finish_reason`, Anthropic's `stop_reason`, Gemini's `finishReason` or prompt `blockReason`, and for the Responses API the `incomplete_details.reason` of an incomplete response or else its `status`. It is empty when the upstream named no reason, while `Stop` is then `StopEnd`. A passthrough response is decoded once more to fill the summary.
 
+### Web search
+
+The providers' built-in web search translates between dialects. `Request.WebSearch` asks for it, with the options the dialects share: `Required` (search before answering), `MaxUses`, `AllowedDomains`, `BlockedDomains`, an approximate `Location` and OpenAI's `ContextSize`. Each dialect reads and writes its own switch:
+
+| Dialect | Request | Results | Citations |
+| --- | --- | --- | --- |
+| Responses | a `web_search` tool (`web_search_preview` and dated variants read too), `filters`, `user_location`, `search_context_size`; `max_tool_calls`; a tool choice naming it, or `"required"` when it is the only tool; `include` gets `web_search_call.action.sources` | `web_search_call` items with `action.query` and `action.sources` | `url_citation` annotations, also streamed as `response.output_text.annotation.added` |
+| Anthropic | a `web_search_*` server tool (written as `web_search_20250305`) with `max_uses`, domains and `user_location`; `tool_choice` naming it, or `any` when it is the only tool | `server_tool_use` and `web_search_tool_result` blocks, or its `error_code` | `web_search_result_location` citations of text blocks, streamed as `citations_delta`; a cited span becomes a text block of its own |
+| OpenAI Chat | `web_search_options` with `search_context_size` and `user_location` | none | `message.annotations` (`url_citation`), also in stream deltas |
+| Gemini | a `google_search` tool | not read | not read |
+
+A response's searches are `PartWebSearch` parts, each a `Search` with its `ID`, `Query`, `Sources` (`URL`, `Title`, `Snippet`, `PageAge`) and the provider's `Error` when it failed; a stream sends one whole in its `EventPartStart`. A text part's `Citations` bind it to sources: `Start` and `End` count Unicode code points from the start of the part, and `End` zero binds no span. Streams carry them as `EventCitation`. `Usage.WebSearches` counts the searches the provider bills, also on passthrough: Anthropic's `server_tool_use.web_search_requests`, else its searches, and the `web_search_call` items of a Responses answer.
+
+`Events` turns a complete `Response` into the events of a stream, and `StreamResponse` writes them in a dialect, for a gateway that answers a streaming client from a response it assembled itself. `CollectStream` does the reverse: it reads a whole stream of a dialect into its `Response`, searches and citations included, failing with the stream's `*Error` or `ErrTruncated`.
+
 ### Translate errors
 
 `TranslateError` reads the upstream's error body and status into an `Error` with an `ErrorKind`, and renders it as the client's dialect expects, so its SDK retries rate limits and overloads correctly. `KindOf` and `StatusOf` map between statuses and kinds; overloaded is 529 for Anthropic clients.
@@ -212,7 +228,10 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Image `detail` | every dialect but OpenAI | Silent |
 | File IDs and file URLs | dialects without that source | `image file_id`, `file url` |
 | `n`, `seed`, penalties, logprobs, `service_tier` and other provider members | any other dialect | `<dialect> <member>` |
-| Server and built-in tools (web search, code execution) | any other dialect | `<dialect> <member>` |
+| Server and built-in tools other than web search (code execution, file search) | any other dialect | `<dialect> <member>` |
+| Web search domain filters and search cap | OpenAI Chat | `web search domains`, `web search max uses` |
+| Web search options | Gemini | `web search options`; Gemini's grounding metadata is not read |
+| Forced web search with thinking | Anthropic | `forced web search with thinking`; the model chooses whether to search |
 | `previous_response_id`, `conversation`, item references | any other dialect | Fails with `ErrStateful` |
 
 ## API at a glance
@@ -226,7 +245,9 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Choose a dialect | `openai.Dialect`, `openai.Compat`, `responses.Dialect`, `anthropic.Dialect`, `gemini.Dialect`, `Same` |
 | Implement a dialect | `Dialect`, `StreamDecoder`, `StreamEncoder`, `Event`, `EventKind` |
 | Model a conversation | `Request`, `Message`, `Part`, `PartKind`, `Media`, `ToolCall`, `ToolResult`, `Tool`, `ToolChoice`, `Reasoning`, `Format`, `Extra` |
+| Search the web | `WebSearch`, `Location`, `Search`, `Source`, `Citation`, `PartWebSearch`, `EventCitation`, `Usage.WebSearches` |
 | Model an answer | `Response`, `StopReason`, `Usage`, `Summary`, `Options.Summary` |
+| Replay an answer as a stream, or read one whole | `Events`, `StreamResponse`, `CollectStream` |
 | Carry signatures | `Signature`, `ParseSignature` |
 | Repair tool histories | `PairToolCalls`, `InterruptedResult` |
 | Map errors | `Error`, `ErrorKind`, `KindOf`, `StatusOf` |
