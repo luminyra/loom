@@ -88,6 +88,15 @@ type Options struct {
 	// stop reason and usage from [TranslateResponse] and [TranslateStream],
 	// for logs and traces. Other functions ignore it.
 	Summary *Summary
+	// Passthrough names top-level request members that a request
+	// translated to another dialect keeps as they are: a member the
+	// source dialect's decoder did not understand, and so kept in
+	// [Request.Extra], is written to the target's body when its name is
+	// listed and the encoded body has no member of that name. It is for
+	// vendor extensions the caller knows the target accepts, such as
+	// Volcengine Ark's "thinking" on its Responses API. A same-dialect
+	// request passes through whole anyway.
+	Passthrough []string
 }
 
 // Strict is a [Options.Loss] function that fails with an error matching
@@ -255,7 +264,9 @@ func (o *Options) LoseExtra(name string, extra Extra) error {
 	}
 	keys := make([]string, 0, len(extra.Members))
 	for k := range extra.Members {
-		keys = append(keys, k)
+		if !slices.Contains(o.Passthrough, k) {
+			keys = append(keys, k)
+		}
 	}
 	slices.Sort(keys)
 	for _, k := range keys {

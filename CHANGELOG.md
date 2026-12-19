@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Thinking turned off (`Reasoning.Disabled`, from Chat's or Responses' `reasoning_effort: "none"`) is encoded as effort `"none"` for Chat Completions and Responses. Before, it was left out, so a reasoning model such as DeepSeek thought at its default effort and could spend the whole output budget on thinking.
+
+### Added
+
+- `Options.Passthrough` lists top-level request members that a request translated to another dialect keeps: a member the source dialect left in `Extra`, such as Volcengine's `thinking` or DashScope's `enable_thinking`, is written to the target body as it came when the encoded body has no member of that name, and is not reported as lost. `EncodeRequest` encodes a decoded `Request` the same way. A same-dialect request still passes through byte for byte.
+- `Error.Code` is a machine-readable reason, rendered as OpenAI's `error.code`, a `code` member beside Anthropic's `error.type`, and the `reason` of a Gemini `google.rpc.ErrorInfo` detail, and read back from them. OpenAI's string `error.code` now also fills `Code`, so it crosses to other dialects.
+
 ## [0.5.0] - 2026-12-19
 
 Released as `v0.5.0`.

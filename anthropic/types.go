@@ -262,4 +262,7 @@ type ErrorResponse struct {
 type ErrorBody struct {
 	Type    string `json:"type"`
 	Message string `json:"message"`
+	// Code is a machine-readable reason beside the type; Anthropic's own
+	// errors have none. See loom.Error.Code.
+	Code string `json:"code,omitzero"`
 }

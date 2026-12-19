@@ -223,8 +223,13 @@ func (c Chat) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error)
 	if len(r.Stop) > 0 {
 		w.Stop, _ = wire.Marshal(r.Stop)
 	}
-	if rs := r.Reasoning; rs != nil && !rs.Disabled {
-		w.ReasoningEffort = rs.Level()
+	if rs := r.Reasoning; rs != nil {
+		// Disabled is "none": left out, the upstream would think at its default effort.
+		if rs.Disabled {
+			w.ReasoningEffort = "none"
+		} else {
+			w.ReasoningEffort = rs.Level()
+		}
 	}
 	if f := r.Format; f != nil {
 		switch f.Kind {

@@ -438,7 +438,7 @@ func (e *encoder) Encode(ev loom.Event) error {
 		if err := e.closeBlock(); err != nil {
 			return err
 		}
-		return wire.JSONFrame(e.w, "error", &ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[ev.Err.Kind], Message: ev.Err.Message}})
+		return wire.JSONFrame(e.w, "error", &ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[ev.Err.Kind], Message: ev.Err.Message, Code: ev.Err.Code}})
 	}
 	return nil
 }

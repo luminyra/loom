@@ -126,3 +126,48 @@ func TestErrorValues(t *testing.T) {
 		t.Errorf("Strict: %v", le)
 	}
 }
+
+// TestErrorCode renders a machine-readable code in each dialect's place
+// for it and reads it back.
+func TestErrorCode(t *testing.T) {
+	wants := map[string]string{
+		"openai":    `{"error":{"message":"no","type":"invalid_request_error","code":"web_search_unsupported"}}`,
+		"responses": `{"error":{"message":"no","type":"invalid_request_error","code":"web_search_unsupported"}}`,
+		"anthropic": `{"type":"error","error":{"type":"invalid_request_error","message":"no","code":"web_search_unsupported"}}`,
+		"gemini":    `{"error":{"code":400,"message":"no","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"web_search_unsupported"}]}}`,
+	}
+	for _, d := range dialects {
+		status, body := d.EncodeError(&loom.Error{Kind: loom.ErrorInvalidRequest, Message: "no", Code: "web_search_unsupported"})
+		if status != 400 || string(body) != wants[d.Name()] {
+			t.Errorf("%s: %d %s", d.Name(), status, body)
+		}
+		if e := d.DecodeError(status, body); e.Code != "web_search_unsupported" || e.Kind != loom.ErrorInvalidRequest {
+			t.Errorf("%s decoded: %+v", d.Name(), e)
+		}
+		// Without a code the body is as before.
+		if _, body := d.EncodeError(&loom.Error{Kind: loom.ErrorInvalidRequest, Message: "no"}); strings.Contains(string(body), "code\":\"") || strings.Contains(string(body), "details") {
+			t.Errorf("%s without code: %s", d.Name(), body)
+		}
+	}
+	// A code crosses dialects.
+	_, body := loom.TranslateError(502, []byte(`{"error":{"message":"x","type":"server_error","code":"web_search_missing"}}`), openai.Dialect, anthropic.Dialect)
+	if !strings.Contains(string(body), `"code":"web_search_missing"`) {
+		t.Errorf("openai to anthropic: %s", body)
+	}
+	// Gemini details of other types are skipped.
+	e := gemini.Dialect.DecodeError(400, []byte(`{"error":{"code":400,"message":"x","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.BadRequest"},{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}`))
+	if e.Code != "API_KEY_INVALID" {
+		t.Errorf("gemini details: %+v", e)
+	}
+}
+
+func TestStreamErrorCode(t *testing.T) {
+	var out strings.Builder
+	enc := anthropic.Dialect.NewStreamEncoder(&out, &loom.Options{})
+	if err := enc.Encode(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: loom.ErrorServer, Message: "x", Code: "web_search_missing"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"code":"web_search_missing"`) {
+		t.Errorf("anthropic stream: %s", out.String())
+	}
+}

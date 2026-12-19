@@ -1,0 +1,30 @@
+{
+  "model": "target-model",
+  "instructions": "Answer briefly.",
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "What is new?"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "type": "web_search"
+    }
+  ],
+  "max_output_tokens": 256,
+  "store": false,
+  "include": [
+    "web_search_call.action.sources"
+  ],
+  "enable_thinking": false,
+  "thinking": {
+    "type": "disabled"
+  }
+}

@@ -1,8 +1,13 @@
 package loom
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/jsontext"
+	"errors"
 	"io"
+	"maps"
+	"slices"
 
 	"github.com/luminyra/trans/sse"
 )
@@ -29,7 +34,61 @@ func TranslateRequest(body []byte, from, to Dialect, opts Options) ([]byte, erro
 		return nil, err
 	}
 	req.Messages = PairToolCalls(req.Messages)
-	return to.EncodeRequest(req, &opts)
+	return EncodeRequest(req, to, opts)
+}
+
+// EncodeRequest encodes req for dialect to, then adds the members of
+// req.Extra that [Options.Passthrough] lists and that come from another
+// dialect.
+func EncodeRequest(req *Request, to Dialect, opts Options) ([]byte, error) {
+	out, err := to.EncodeRequest(req, &opts)
+	if err != nil || len(opts.Passthrough) == 0 || req.Extra.Dialect == to.Name() {
+		return out, err
+	}
+	add := make(map[string]jsontext.Value, len(opts.Passthrough))
+	for _, k := range opts.Passthrough {
+		if v, ok := req.Extra.Members[k]; ok {
+			add[k] = v
+		}
+	}
+	if len(add) == 0 {
+		return out, nil
+	}
+	return addMembers(out, add)
+}
+
+// addMembers adds to a JSON object the members it does not have, in name
+// order, leaving the bytes of the others as they are.
+func addMembers(obj []byte, add map[string]jsontext.Value) ([]byte, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(obj))
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return nil, Malformed(errors.New("the encoded request is not an object"))
+	}
+	for dec.PeekKind() != '}' {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil, Malformed(err)
+		}
+		delete(add, name.String())
+		if err := dec.SkipValue(); err != nil {
+			return nil, Malformed(err)
+		}
+	}
+	end := bytes.LastIndexByte(obj, '}')
+	keys := slices.Sorted(maps.Keys(add))
+	if len(keys) == 0 {
+		return obj, nil
+	}
+	out := bytes.Clone(obj[:end])
+	empty := bytes.TrimSpace(out[bytes.IndexByte(out, '{')+1:])
+	for _, k := range keys {
+		if len(empty) > 0 || k != keys[0] {
+			out = append(out, ',')
+		}
+		name, _ := jsontext.AppendQuote(nil, k)
+		out = append(append(append(out, name...), ':'), add[k]...)
+	}
+	return append(out, obj[end:]...), nil
 }
 
 // Summary describes the upstream's answer, as the gen_ai.response

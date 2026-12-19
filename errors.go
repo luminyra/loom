@@ -91,6 +91,14 @@ type Error struct {
 	// Type is the provider's own error type or code, such as
 	// "overloaded_error".
 	Type string
+	// Code is a stable, machine-readable reason for a client to act on,
+	// such as a gateway's own "web_search_unsupported", beside the kind.
+	// Encoders write it where the dialect has a place for it: OpenAI's
+	// error.code, a code member next to Anthropic's error.type, and the
+	// reason of a google.rpc.ErrorInfo detail in Gemini. Decoders read
+	// it back from those places, and OpenAI's error.code, from any
+	// provider, also fills Type.
+	Code string
 }
 
 // Error describes the provider's error response: its kind and message.

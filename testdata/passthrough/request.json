@@ -1,0 +1,1 @@
+{"model":"doubao-seed","messages":[{"role":"system","content":"Answer briefly."},{"role":"user","content":"What is new?"}],"max_tokens":256,"thinking":{"type":"disabled"},"enable_thinking":false,"seed":7,"web_search_options":{}}

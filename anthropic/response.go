@@ -188,7 +188,7 @@ func (Messages) DecodeError(status int, body []byte) *loom.Error {
 		}
 		return e
 	}
-	e.Message, e.Type = w.Error.Message, w.Error.Type
+	e.Message, e.Type, e.Code = w.Error.Message, w.Error.Type, w.Error.Code
 	if k, ok := errorKinds[w.Error.Type]; ok {
 		e.Kind = k
 	}
@@ -197,7 +197,7 @@ func (Messages) DecodeError(status int, body []byte) *loom.Error {
 
 // EncodeError renders an error response. Overloaded is status 529.
 func (Messages) EncodeError(e *loom.Error) (int, []byte) {
-	b, _ := wire.Marshal(ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[e.Kind], Message: e.Message}})
+	b, _ := wire.Marshal(ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[e.Kind], Message: e.Message, Code: e.Code}})
 	status := loom.StatusOf(e.Kind)
 	if e.Kind == loom.ErrorOverloaded {
 		status = 529

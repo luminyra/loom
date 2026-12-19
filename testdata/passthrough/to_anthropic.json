@@ -1,0 +1,26 @@
+{
+  "model": "target-model",
+  "system": "Answer briefly.",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "What is new?"
+        }
+      ]
+    }
+  ],
+  "max_tokens": 256,
+  "tools": [
+    {
+      "type": "web_search_20250305",
+      "name": "web_search"
+    }
+  ],
+  "enable_thinking": false,
+  "thinking": {
+    "type": "disabled"
+  }
+}

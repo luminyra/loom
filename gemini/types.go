@@ -149,7 +149,19 @@ type ErrorResponse struct {
 
 // ErrorBody describes an error.
 type ErrorBody struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Status  string `json:"status"`
+	Code    int           `json:"code"`
+	Message string        `json:"message"`
+	Status  string        `json:"status"`
+	Details []ErrorDetail `json:"details,omitzero"`
+}
+
+// errorInfo is the type of the google.rpc.ErrorInfo detail, whose reason
+// carries loom.Error.Code.
+const errorInfo = "type.googleapis.com/google.rpc.ErrorInfo"
+
+// ErrorDetail is one of an error's details. Only google.rpc.ErrorInfo's
+// reason is read.
+type ErrorDetail struct {
+	Type   string `json:"@type"`
+	Reason string `json:"reason,omitzero"`
 }

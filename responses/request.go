@@ -293,9 +293,14 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if rs := r.Reasoning; rs != nil && !rs.Disabled {
-		w.Reasoning = &Reasoning{Effort: rs.Level(), Summary: "auto"}
-		w.Include = []string{"reasoning.encrypted_content"}
+	if rs := r.Reasoning; rs != nil {
+		if rs.Disabled {
+			// Left out, the upstream would think at its default effort.
+			w.Reasoning = &Reasoning{Effort: "none"}
+		} else {
+			w.Reasoning = &Reasoning{Effort: rs.Level(), Summary: "auto"}
+			w.Include = []string{"reasoning.encrypted_content"}
+		}
 	}
 	if f := r.Format; f != nil {
 		switch f.Kind {

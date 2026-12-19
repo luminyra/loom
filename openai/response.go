@@ -192,7 +192,7 @@ func decodeErrorBody(status int, body ErrorBody) *loom.Error {
 	e := &loom.Error{Status: status, Kind: loom.KindOf(status), Message: body.Message, Type: body.Type}
 	var code string
 	if json.Unmarshal(body.Code, &code) == nil && code != "" {
-		e.Type = code
+		e.Type, e.Code = code, code
 	}
 	if status == 0 {
 		switch body.Type {
@@ -228,7 +228,11 @@ func EncodeError(e *loom.Error) (int, []byte) {
 }
 
 func errorBody(e *loom.Error) ErrorBody {
-	return ErrorBody{Message: e.Message, Type: errorTypes[e.Kind]}
+	b := ErrorBody{Message: e.Message, Type: errorTypes[e.Kind]}
+	if e.Code != "" {
+		b.Code, _ = wire.Marshal(e.Code)
+	}
+	return b
 }
 
 // citeParts binds the url_citation annotations of a message, whose offsets

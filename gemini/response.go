@@ -153,6 +153,12 @@ func decodeErrorBody(status int, b *ErrorBody) *loom.Error {
 	if k, ok := kinds[b.Status]; ok {
 		e.Kind = k
 	}
+	for _, d := range b.Details {
+		if d.Type == errorInfo && d.Reason != "" {
+			e.Code = d.Reason
+			break
+		}
+	}
 	return e
 }
 
@@ -182,6 +188,10 @@ func (API) DecodeError(status int, body []byte) *loom.Error {
 // EncodeError renders an error response.
 func (API) EncodeError(e *loom.Error) (int, []byte) {
 	status := loom.StatusOf(e.Kind)
-	b, _ := wire.Marshal(ErrorResponse{Error: ErrorBody{Code: status, Message: e.Message, Status: statuses[e.Kind]}})
+	body := ErrorBody{Code: status, Message: e.Message, Status: statuses[e.Kind]}
+	if e.Code != "" {
+		body.Details = []ErrorDetail{{Type: errorInfo, Reason: e.Code}}
+	}
+	b, _ := wire.Marshal(ErrorResponse{Error: body})
 	return status, b
 }

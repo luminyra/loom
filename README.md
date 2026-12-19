@@ -132,6 +132,14 @@ if errors.Is(err, loom.ErrLossy) {
 }
 ```
 
+### Keep vendor extensions
+
+A member that the client's dialect does not define, such as Volcengine's `thinking` or DashScope's `enable_thinking` on a Chat Completions request, is kept in `Request.Extra` and dropped when the request is translated to another dialect. List the ones the target accepts in `Options.Passthrough` to keep them: each is written to the translated body as it came, unless the encoded body already has a member of that name, and is not reported as lost. `EncodeRequest` does the same for a `Request` you decoded yourself. Only top-level members pass, and only those you list; a same-dialect request passes through whole anyway.
+
+```go
+out, err := loom.TranslateRequest(body, openai.Compat, responses.Dialect, loom.Options{Model: "doubao-seed-2-0", Passthrough: []string{"thinking"}})
+```
+
 ### Route stateful requests
 
 A Responses request with `previous_response_id`, `conversation` or item references only works on the provider that stored the earlier response. `Info.Stateful` flags it before routing, and translating it to another dialect fails with `ErrStateful`. Send it to an OpenAI Responses upstream, ideally the same account.
@@ -173,7 +181,7 @@ A response's searches are `PartWebSearch` parts, each a `Search` with its `ID`, 
 
 ### Translate errors
 
-`TranslateError` reads the upstream's error body and status into an `Error` with an `ErrorKind`, and renders it as the client's dialect expects, so its SDK retries rate limits and overloads correctly. `KindOf` and `StatusOf` map between statuses and kinds; overloaded is 529 for Anthropic clients.
+`TranslateError` reads the upstream's error body and status into an `Error` with an `ErrorKind`, and renders it as the client's dialect expects, so its SDK retries rate limits and overloads correctly. `KindOf` and `StatusOf` map between statuses and kinds; overloaded is 529 for Anthropic clients. `Error.Code` is a machine-readable reason a client can act on, such as a gateway's `web_search_unsupported`. It is written as OpenAI's `error.code`, as a `code` member next to Anthropic's `error.type`, and as the `reason` of a `google.rpc.ErrorInfo` entry in Gemini's `error.details`; decoders read it back from the same places, so it crosses dialects.
 
 ### Realtime voice
 
@@ -201,7 +209,7 @@ Like the rest of loom it does no networking, retries or billing.
 
 `Peek` walks the top level of the body with an `encoding/json/v2` token decoder and skips every value it does not need, so its cost hardly grows with the conversation. `RewriteModel` splices the new model string into the original bytes at the member's offsets.
 
-A translated request is decoded by the client's dialect into a `Request`: a system prompt, then alternating user and assistant `Message`s made of `Part`s (text, image, file, tool call, tool result, thinking, redacted thinking). Each dialect keeps the members it does not understand in `Extra`, which is reused only when encoding back to the same dialect and otherwise reported as lost. `PairToolCalls` then moves tool results to the front of the next user message in call order, drops duplicates, turns orphans into text and answers interrupted calls. The upstream's dialect encodes the result, merging consecutive messages of one role and fitting tool IDs, limits and reasoning budgets to its rules.
+A translated request is decoded by the client's dialect into a `Request`: a system prompt, then alternating user and assistant `Message`s made of `Part`s (text, image, file, tool call, tool result, thinking, redacted thinking). Each dialect keeps the members it does not understand in `Extra`, which is reused only when encoding back to the same dialect, or for the members `Options.Passthrough` lists, and otherwise reported as lost. `PairToolCalls` then moves tool results to the front of the next user message in call order, drops duplicates, turns orphans into text and answers interrupted calls. The upstream's dialect encodes the result, merging consecutive messages of one role and fitting tool IDs, limits and reasoning budgets to its rules.
 
 Streams are decoded into a small set of events: start, part start, text, thinking, signature, argument deltas, part stop, usage, stop and error. Each decoder is a state machine that turns the provider's chunks into those events, and each encoder turns them back into the client's events, opening and closing content blocks, numbering items and buffering what the target sends whole, such as Gemini function call arguments. A failure part way sends the client an error event in its own format before the stream ends.
 
@@ -227,7 +235,7 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Images or files in tool results | OpenAI Chat, Gemini | `tool result image`, `tool result file` |
 | Image `detail` | every dialect but OpenAI | Silent |
 | File IDs and file URLs | dialects without that source | `image file_id`, `file url` |
-| `n`, `seed`, penalties, logprobs, `service_tier` and other provider members | any other dialect | `<dialect> <member>` |
+| `n`, `seed`, penalties, logprobs, `service_tier` and other provider members | any other dialect | `<dialect> <member>`; kept when `Options.Passthrough` lists them |
 | Server and built-in tools other than web search (code execution, file search) | any other dialect | `<dialect> <member>` |
 | Web search domain filters and search cap | OpenAI Chat | `web search domains`, `web search max uses` |
 | Web search options | Gemini | `web search options`; Gemini's grounding metadata is not read |
@@ -240,8 +248,8 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | --- | --- |
 | Inspect a request | `Peek`, `Info`, `RewriteModel` |
 | Name the client's model in a response | `Options.Model`, `RewriteResponseModel`, `ModelRewriter` |
-| Translate | `TranslateRequest`, `TranslateResponse`, `TranslateStream`, `TranslateError` |
-| Configure | `Options`, `Strict`, `Options.Lose`, `Options.LoseExtra` |
+| Translate | `TranslateRequest`, `EncodeRequest`, `TranslateResponse`, `TranslateStream`, `TranslateError` |
+| Configure | `Options`, `Strict`, `Options.Lose`, `Options.LoseExtra`, `Options.Passthrough` |
 | Choose a dialect | `openai.Dialect`, `openai.Compat`, `responses.Dialect`, `anthropic.Dialect`, `gemini.Dialect`, `Same` |
 | Implement a dialect | `Dialect`, `StreamDecoder`, `StreamEncoder`, `Event`, `EventKind` |
 | Model a conversation | `Request`, `Message`, `Part`, `PartKind`, `Media`, `ToolCall`, `ToolResult`, `Tool`, `ToolChoice`, `Reasoning`, `Format`, `Extra` |
