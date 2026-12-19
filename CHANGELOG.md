@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
+Released as `v0.5.0`.
+
 ### Added
 
 - Web search translates between dialects. `Request.WebSearch` (`WebSearch`, `Location`) reads and writes Responses' `web_search` tool, Chat Completions' `web_search_options`, Anthropic's `web_search` server tool and Gemini's `google_search` tool, with forced search, the search cap, domain filters, location and context size where the dialect has them. A response's searches are `PartWebSearch` parts (`Search`, `Source`), and a text part's `Citations` (`Citation`, in code points of the part) carry Responses' `url_citation` annotations, Anthropic's `web_search_result_location` citations and Chat Completions' `message.annotations`, in responses and streams (`EventCitation`). `Usage.WebSearches` counts the billed searches, also on passthrough. `Events` and `StreamResponse` replay a complete response as a stream, and `CollectStream` reads a whole stream back into its response.
