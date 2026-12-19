@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+Released as `v0.6.0`.
+
 ### Fixed
 
 - Thinking turned off (`Reasoning.Disabled`, from Chat's or Responses' `reasoning_effort: "none"`) is encoded as effort `"none"` for Chat Completions and Responses. Before, it was left out, so a reasoning model such as DeepSeek thought at its default effort and could spend the whole output budget on thinking.
