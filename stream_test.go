@@ -273,3 +273,78 @@ func TestChatFinishAndProviderError(t *testing.T) {
 		}
 	}
 }
+
+// A usage-only chunk is held back however the upstream spaces its JSON,
+// and a chunk whose content merely mentions "choices":[] still passes.
+func TestStreamPassthroughUsageChunkSpacing(t *testing.T) {
+	in := "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"choices\\\":[]\"}}]}\n\n" +
+		"data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: {\"id\": \"c\", \"choices\" : [ ], \"usage\": {\"prompt_tokens\": 3, \"completion_tokens\": 4, \"total_tokens\": 7}}\n\n" +
+		"data: [DONE]\n\n"
+	var w bytes.Buffer
+	u, err := loom.TranslateStream(context.Background(), strings.NewReader(in), openai.Dialect, openai.Dialect, &w, loom.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Output != 4 {
+		t.Errorf("usage %+v", u)
+	}
+	if strings.Contains(w.String(), `"usage"`) {
+		t.Errorf("usage chunk forwarded: %s", w.String())
+	}
+	if !strings.Contains(w.String(), `\"choices\":[]`) || !strings.Contains(w.String(), "[DONE]") {
+		t.Errorf("content chunk held back: %s", w.String())
+	}
+}
+
+// An error event built without its error is encoded as a server error
+// instead of panicking.
+func TestStreamEncoderNilError(t *testing.T) {
+	for _, d := range []loom.Dialect{responses.Dialect, anthropic.Dialect, openai.Dialect, gemini.Dialect} {
+		var w bytes.Buffer
+		enc := d.NewStreamEncoder(&w, &loom.Options{})
+		if err := enc.Encode(loom.Event{Kind: loom.EventError}); err != nil {
+			t.Fatalf("%s: %v", d.Name(), err)
+		}
+		if !strings.Contains(w.String(), "stream failed") {
+			t.Errorf("%s: %s", d.Name(), w.String())
+		}
+	}
+}
+
+// Collecting a long stream of small deltas joins them in order.
+func TestCollectStreamManyDeltas(t *testing.T) {
+	var in strings.Builder
+	in.WriteString("data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n")
+	for range 1000 {
+		in.WriteString("data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ab\"}}]}\n\n")
+	}
+	in.WriteString("data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	resp, err := loom.CollectStream(strings.NewReader(in.String()), openai.Dialect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Parts) != 1 || resp.Parts[0].Text != strings.Repeat("ab", 1000) {
+		t.Fatalf("parts %d, text %d bytes", len(resp.Parts), len(resp.Parts[0].Text))
+	}
+}
+
+// Arguments for a tool call that was never opened are dropped rather than
+// attached to another call.
+func TestOpenAIArgsWithoutPartStart(t *testing.T) {
+	var w bytes.Buffer
+	enc := openai.Dialect.NewStreamEncoder(&w, &loom.Options{})
+	for _, ev := range []loom.Event{
+		{Kind: loom.EventStart, ID: "c", Model: "m"},
+		{Kind: loom.EventPartStart, Index: 0, Part: loom.PartToolCall, ID: "t0", Name: "a"},
+		{Kind: loom.EventArgs, Index: 5, Text: `{"stray":1}`},
+		{Kind: loom.EventArgs, Index: 0, Text: `{}`},
+	} {
+		if err := enc.Encode(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Contains(w.String(), "stray") {
+		t.Fatalf("stray arguments forwarded: %s", w.String())
+	}
+}

@@ -2,6 +2,7 @@ package gemini
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
@@ -250,8 +251,10 @@ func (e *encoder) Encode(ev loom.Event) error {
 	case loom.EventStop:
 		e.stop = ev.Stop
 	case loom.EventError:
+		// A caller-built event may lack its error.
+		errv := cmp.Or(ev.Err, &loom.Error{Message: "stream failed"})
 		e.closed = true
-		_, body := API{}.EncodeError(ev.Err)
+		_, body := API{}.EncodeError(errv)
 		return wire.Frame(e.w, "", body)
 	}
 	return nil

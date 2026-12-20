@@ -14,9 +14,6 @@ import (
 	"github.com/luminyra/loom/openai"
 )
 
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 // richRequest uses every feature of the neutral form.
 func richRequest() *loom.Request {
 	img := func(m loom.Media) loom.Part { return loom.Part{Kind: loom.PartImage, Media: &m} }

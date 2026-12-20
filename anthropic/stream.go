@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
@@ -434,11 +435,13 @@ func (e *encoder) Encode(ev loom.Event) error {
 	case loom.EventStop:
 		e.stop, e.seq = ev.Stop, ev.StopSequence
 	case loom.EventError:
+		// A caller-built event may lack its error.
+		errv := cmp.Or(ev.Err, &loom.Error{Message: "stream failed"})
 		e.closed = true
 		if err := e.closeBlock(); err != nil {
 			return err
 		}
-		return wire.JSONFrame(e.w, "error", &ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[ev.Err.Kind], Message: ev.Err.Message, Code: ev.Err.Code}})
+		return wire.JSONFrame(e.w, "error", &ErrorResponse{Type: "error", Error: ErrorBody{Type: errorTypes[errv.Kind], Message: errv.Message, Code: errv.Code}})
 	}
 	return nil
 }

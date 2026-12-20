@@ -26,6 +26,7 @@ package realtime
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/http"
@@ -175,7 +176,9 @@ const (
 	KindToolCall
 	// KindToolCancel: the model withdrew the calls of Event.CallIDs.
 	KindToolCancel
-	// KindUsage: the tokens of a response, in Event.Usage, to add up.
+	// KindUsage: the tokens of a response, in Event.Usage, to add up. It
+	// comes before KindTurnDone, or before KindInterrupted for a response
+	// cut short.
 	KindUsage
 	// KindResumption: a handle to resume the session with, in
 	// Event.Handle, when Event.Resumable.
@@ -312,8 +315,8 @@ func check(cfg Config) (Config, error) {
 
 // isObject reports whether raw is a JSON object.
 func isObject(raw json.RawMessage) bool {
-	var m map[string]json.RawMessage
-	return json.Unmarshal(raw, &m) == nil && m != nil
+	v := jsontext.Value(raw)
+	return v.IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) && v.Kind() == '{'
 }
 
 // arguments returns raw as a JSON object for a tool call: itself when it is

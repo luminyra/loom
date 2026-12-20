@@ -106,7 +106,7 @@ func ParseArgs(s string) jsontext.Value {
 	return q
 }
 
-// Flags returns a pointer to b.
+// Ptr returns a pointer to a copy of v.
 //
 //go:fix inline
 func Ptr[T any](v T) *T { return new(v) }

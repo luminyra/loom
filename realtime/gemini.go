@@ -127,7 +127,7 @@ func (c *geminiCodec) Setup() ([][]byte, error) {
 	if len(c.cfg.Tools) > 0 {
 		fns := make([]geminiFunction, len(c.cfg.Tools))
 		for i, t := range c.cfg.Tools {
-			fns[i] = geminiFunction{Name: t.Name, Description: t.Description, Parameters: t.Parameters}
+			fns[i] = geminiFunction(t)
 		}
 		setup["tools"] = []map[string]any{{"functionDeclarations": fns}}
 	}
@@ -288,15 +288,13 @@ func (c *geminiCodec) Decode(msg []byte) ([]Event, error) {
 			evs = append(evs, Event{Kind: KindOutputTranscript, Text: t.Text})
 		}
 		if sc.Interrupted {
-			evs = c.closeTurn(evs)
+			// An interrupted turn may never complete: its usage so far is
+			// reported now, before the next turn's reports replace it.
+			evs = c.flushUsage(c.closeTurn(evs))
 			evs = append(evs, Event{Kind: KindInterrupted})
 		}
 		if sc.TurnComplete {
-			evs = c.closeTurn(evs)
-			if !c.usage.IsZero() {
-				evs = append(evs, Event{Kind: KindUsage, Usage: c.usage})
-				c.usage = Usage{}
-			}
+			evs = c.flushUsage(c.closeTurn(evs))
 			evs = append(evs, Event{Kind: KindTurnDone})
 		}
 	}
@@ -334,6 +332,15 @@ func (c *geminiCodec) closeInput(evs []Event) []Event {
 }
 
 // closeTurn closes both transcripts of the turn.
+// flushUsage reports the usage of the turn so far, if any, and resets it.
+func (c *geminiCodec) flushUsage(evs []Event) []Event {
+	if !c.usage.IsZero() {
+		evs = append(evs, Event{Kind: KindUsage, Usage: c.usage})
+		c.usage = Usage{}
+	}
+	return evs
+}
+
 func (c *geminiCodec) closeTurn(evs []Event) []Event {
 	evs = c.closeInput(evs)
 	if c.out.Len() > 0 {

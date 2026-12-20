@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
@@ -403,12 +404,14 @@ func (e *encoder) Encode(ev loom.Event) error {
 	case loom.EventStop:
 		e.stop = ev.Stop
 	case loom.EventError:
+		// A caller-built event may lack its error.
+		errv := cmp.Or(ev.Err, &loom.Error{Message: "stream failed"})
 		if err := e.finish(); err != nil {
 			return err
 		}
 		r := e.response("failed")
 		r.Output = e.output
-		r.Error = &ErrorBody{Code: errorCode(ev.Err.Kind), Message: ev.Err.Message}
+		r.Error = &ErrorBody{Code: errorCode(errv.Kind), Message: errv.Message}
 		e.closed = true
 		return e.emit(frame{Type: "response.failed", Response: r})
 	}

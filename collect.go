@@ -3,6 +3,7 @@ package loom
 import (
 	"encoding/json/jsontext"
 	"io"
+	"strings"
 
 	"github.com/luminyra/trans/sse"
 )
@@ -15,7 +16,13 @@ import (
 // with [ErrTruncated].
 func CollectStream(r io.Reader, from Dialect) (*Response, error) {
 	resp := &Response{}
-	open := map[int]int{} // event index to part
+	open := map[int]int{}               // event index to part
+	texts := map[int]*strings.Builder{} // part to its text so far
+	defer func() {
+		for i, b := range texts {
+			resp.Parts[i].Text = b.String()
+		}
+	}()
 	var failed error
 	emit := func(e Event) error {
 		switch e.Kind {
@@ -30,7 +37,13 @@ func CollectStream(r io.Reader, from Dialect) (*Response, error) {
 			resp.Parts = append(resp.Parts, p)
 		case EventText, EventThinking:
 			if i, ok := open[e.Index]; ok {
-				resp.Parts[i].Text += e.Text
+				b := texts[i]
+				if b == nil {
+					b = &strings.Builder{}
+					b.WriteString(resp.Parts[i].Text)
+					texts[i] = b
+				}
+				b.WriteString(e.Text)
 			}
 		case EventSignature:
 			if i, ok := open[e.Index]; ok {

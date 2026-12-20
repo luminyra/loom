@@ -305,7 +305,7 @@ func (c *openAICodec) Decode(msg []byte) ([]Event, error) {
 				// The cached tokens are part of the text and audio counts;
 				// take them from text first.
 				usage.InputText = max(in.TextTokens-in.CachedTokens, 0)
-				usage.InputAudio = in.AudioTokens - max(in.CachedTokens-in.TextTokens, 0)
+				usage.InputAudio = max(in.AudioTokens-max(in.CachedTokens-in.TextTokens, 0), 0)
 			} else {
 				usage.InputText = max(u.InputTokens-in.CachedTokens, 0)
 			}

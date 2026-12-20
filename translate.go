@@ -305,7 +305,7 @@ func writeEvent(w io.Writer, e sse.Event) error {
 	}
 	data := e.Data
 	for {
-		i := indexNL(data)
+		i := bytes.IndexByte(data, '\n')
 		if i < 0 {
 			break
 		}
@@ -315,15 +315,6 @@ func writeEvent(w io.Writer, e sse.Event) error {
 	b = append(append(append(b, "data: "...), data...), "\n\n"...)
 	_, err := w.Write(b)
 	return err
-}
-
-func indexNL(b []byte) int {
-	for i, c := range b {
-		if c == '\n' {
-			return i
-		}
-	}
-	return -1
 }
 
 // Events returns the stream events of a complete response, as a stream of

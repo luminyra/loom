@@ -6,6 +6,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-20
+
+Released as `v0.6.1`.
+
+### Fixed
+
+- A same-dialect Chat Completions stream holds back the usage-only chunk the client did not ask for by parsing the chunk's top-level `choices`, not by matching the bytes `"choices":[]`. An upstream that spaced its JSON differently leaked the chunk to clients that read `choices[0]`.
+- `realtime`: Gemini reports the usage of an interrupted turn with the interruption, before `KindInterrupted`. Before, the next turn's usage report replaced it, so an interrupted turn that never completed was not billed.
+- `realtime`: OpenAI and Qwen input audio tokens are never negative when the upstream's cached count exceeds its details.
+- Stream encoders encode an `EventError` without `Err` as a server error instead of panicking.
+- The Chat Completions stream encoder drops argument deltas for a tool call that was never opened, instead of attaching them to the first call.
+- `CollectStream` joins text deltas with a builder, so long streams no longer take quadratic time.
+- The README handler example limits the request body and checks the read error.
+
 ## [0.6.0] - 2026-12-19
 
 Released as `v0.6.0`.

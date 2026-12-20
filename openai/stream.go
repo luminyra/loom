@@ -2,6 +2,8 @@ package openai
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
 	"strconv"
@@ -278,7 +280,10 @@ func (e *encoder) Encode(ev loom.Event) error {
 	case loom.EventThinking:
 		return e.chunk(Delta{ReasoningContent: ev.Text}, nil)
 	case loom.EventArgs:
-		i := e.tools[ev.Index]
+		i, ok := e.tools[ev.Index]
+		if !ok {
+			return nil // no tool call was opened at this index
+		}
 		return e.chunk(Delta{ToolCalls: []ToolCall{{Index: &i, Function: FunctionCall{Arguments: ev.Text}}}}, nil)
 	case loom.EventUsage:
 		u := ev.Usage
@@ -288,8 +293,10 @@ func (e *encoder) Encode(ev loom.Event) error {
 		f := encodeFinish(ev.Stop)
 		return e.chunk(Delta{}, &f)
 	case loom.EventError:
+		// A caller-built event may lack its error.
+		errv := cmp.Or(ev.Err, &loom.Error{Message: "stream failed"})
 		e.closed = true
-		b := errorBody(ev.Err)
+		b := errorBody(errv)
 		return wire.JSONFrame(e.w, "", &ErrorResponse{Error: b})
 	}
 	return nil
@@ -329,5 +336,34 @@ func (Chat) Pass(e sse.Event, opts *loom.Options) bool {
 	if opts != nil && opts.IncludeUsage {
 		return true
 	}
-	return !bytes.Contains(e.Data, []byte(`"choices":[]`))
+	return !usageOnly(e.Data)
+}
+
+// usageOnly reports whether data is a chunk whose top-level choices is an
+// empty array: the usage chunk that stream_options.include_usage adds.
+func usageOnly(data []byte) bool {
+	if !bytes.Contains(data, []byte(`"choices"`)) {
+		return false
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return false
+	}
+	for dec.PeekKind() == '"' {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return false
+		}
+		if name.String() != "choices" {
+			if err := dec.SkipValue(); err != nil {
+				return false
+			}
+			continue
+		}
+		if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '[' {
+			return false
+		}
+		return dec.PeekKind() == ']'
+	}
+	return false
 }

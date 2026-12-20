@@ -49,7 +49,11 @@ A handler that accepts Anthropic Messages requests and sends them to an OpenAI-c
 
 ```go
 func messages(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 	info, err := loom.Peek(body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

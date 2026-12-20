@@ -483,3 +483,53 @@ func TestArguments(t *testing.T) {
 		t.Fatal("language")
 	}
 }
+
+// The usage of an interrupted turn is reported at the interruption, so the
+// next turn's reports do not replace it.
+func TestGeminiInterruptedUsage(t *testing.T) {
+	c, _ := Gemini.NewCodec(Config{Model: "m"})
+	var all []Event
+	for _, msg := range []string{
+		`{"serverContent":{"modelTurn":{"parts":[{"text":"x"}]}},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":4}}`,
+		`{"serverContent":{"interrupted":true}}`,
+		`{"serverContent":{"modelTurn":{"parts":[{"text":"y"}]}},"usageMetadata":{"promptTokenCount":20,"responseTokenCount":2}}`,
+		`{"serverContent":{"turnComplete":true}}`,
+	} {
+		evs, err := c.Decode([]byte(msg))
+		if err != nil {
+			t.Fatal(msg, err)
+		}
+		all = append(all, evs...)
+	}
+	if got, want := kinds(all), "usage interrupted usage turn_done"; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if all[0].Usage != (Usage{InputText: 10, OutputText: 4}) || all[2].Usage != (Usage{InputText: 20, OutputText: 2}) {
+		t.Fatalf("usage %+v %+v", all[0].Usage, all[2].Usage)
+	}
+}
+
+// Inconsistent upstream counts never yield negative usage.
+func TestOpenAIUsageNotNegative(t *testing.T) {
+	c, _ := OpenAI.NewCodec(Config{Model: "m"})
+	evs, err := c.Decode([]byte(`{"type":"response.done","response":{"usage":{"input_tokens":5,"output_tokens":1,
+		"input_token_details":{"text_tokens":2,"audio_tokens":1,"cached_tokens":9}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		if e.Kind == KindUsage && (e.Usage.InputAudio < 0 || e.Usage.InputText < 0) {
+			t.Fatalf("negative usage %+v", e.Usage)
+		}
+	}
+}
+
+func TestIsObject(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{}`: true, ` {"a":1} `: true, `{"a":1,"a":2}`: true, `null`: false, `[]`: false, `{`: false, ``: false, `"x"`: false,
+	} {
+		if got := isObject(json.RawMessage(raw)); got != want {
+			t.Errorf("isObject(%q) = %v", raw, got)
+		}
+	}
+}
