@@ -7,21 +7,24 @@ import (
 
 // Request is a Messages request body.
 type Request struct {
-	Model         string                    `json:"model"`
-	System        System                    `json:"system,omitzero"`
-	Messages      []Message                 `json:"messages"`
-	MaxTokens     int                       `json:"max_tokens"`
-	Temperature   *float64                  `json:"temperature,omitzero"`
-	TopP          *float64                  `json:"top_p,omitzero"`
-	TopK          *int                      `json:"top_k,omitzero"`
-	StopSequences []string                  `json:"stop_sequences,omitzero"`
-	Stream        bool                      `json:"stream,omitzero"`
-	Tools         []Tool                    `json:"tools,omitzero"`
-	ToolChoice    *ToolChoice               `json:"tool_choice,omitzero"`
-	Thinking      *Thinking                 `json:"thinking,omitzero"`
-	Metadata      *Metadata                 `json:"metadata,omitzero"`
-	OutputFormat  *OutputFormat             `json:"output_format,omitzero"`
-	Extra         map[string]jsontext.Value `json:",embed"`
+	Model         string        `json:"model"`
+	System        System        `json:"system,omitzero"`
+	Messages      []Message     `json:"messages"`
+	MaxTokens     int           `json:"max_tokens"`
+	Temperature   *float64      `json:"temperature,omitzero"`
+	TopP          *float64      `json:"top_p,omitzero"`
+	TopK          *int          `json:"top_k,omitzero"`
+	StopSequences []string      `json:"stop_sequences,omitzero"`
+	Stream        bool          `json:"stream,omitzero"`
+	Tools         []Tool        `json:"tools,omitzero"`
+	ToolChoice    *ToolChoice   `json:"tool_choice,omitzero"`
+	Thinking      *Thinking     `json:"thinking,omitzero"`
+	Metadata      *Metadata     `json:"metadata,omitzero"`
+	OutputConfig  *OutputConfig `json:"output_config,omitzero"`
+	// OutputFormat is the deprecated form of OutputConfig.Format, which the
+	// API takes only with a beta header. It is read, not written.
+	OutputFormat *OutputFormat             `json:"output_format,omitzero"`
+	Extra        map[string]jsontext.Value `json:",embed"`
 }
 
 // System is the system prompt: a string or an array of text blocks.
@@ -117,7 +120,7 @@ type Block struct {
 	Signature *string `json:"signature,omitzero"`
 	Data      string  `json:"data,omitzero"`
 	// text citations
-	Citations []Citation `json:"citations,omitzero"`
+	Citations Citations `json:"citations,omitzero"`
 	// web_search_result
 	URL              string  `json:"url,omitzero"`
 	PageAge          string  `json:"page_age,omitzero"`
@@ -125,6 +128,19 @@ type Block struct {
 
 	CacheControl *CacheControl             `json:"cache_control,omitzero"`
 	Extra        map[string]jsontext.Value `json:",embed"`
+}
+
+// Citations are the citations of a text block. A document or search result
+// block of a request has settings there instead, which read as none.
+type Citations []Citation
+
+// UnmarshalJSON reads an array of citations, or a block's citation settings.
+func (c *Citations) UnmarshalJSON(b []byte) error {
+	*c = nil
+	if jsontext.Value(b).Kind() != '[' {
+		return nil
+	}
+	return json.Unmarshal(b, (*[]Citation)(c))
 }
 
 // Citation is a citation of a text block, such as a
@@ -145,13 +161,24 @@ type SearchError struct {
 	ErrorCode string `json:"error_code"`
 }
 
-// Source is the content of an image or document block.
+// Source is the content of an image or document block. The source of a
+// search_result block is a string, read into URL.
 type Source struct {
 	Type      string `json:"type"`
 	MediaType string `json:"media_type,omitzero"`
 	Data      string `json:"data,omitzero"`
 	URL       string `json:"url,omitzero"`
 	FileID    string `json:"file_id,omitzero"`
+}
+
+// UnmarshalJSON reads a source object, or the string of a search result.
+func (s *Source) UnmarshalJSON(b []byte) error {
+	type plain Source
+	*s = Source{}
+	if jsontext.Value(b).Kind() == '"' {
+		return json.Unmarshal(b, &s.URL)
+	}
+	return json.Unmarshal(b, (*plain)(s))
 }
 
 // CacheControl marks a prompt-cache breakpoint.
@@ -178,10 +205,21 @@ type ToolChoice struct {
 	DisableParallelToolUse bool   `json:"disable_parallel_tool_use,omitzero"`
 }
 
-// Thinking configures extended thinking.
+// Thinking configures thinking. Type is adaptive, enabled with a
+// BudgetTokens, or disabled.
 type Thinking struct {
 	Type         string `json:"type"`
 	BudgetTokens int    `json:"budget_tokens,omitzero"`
+	// Display is summarized or omitted, for the text of thinking blocks.
+	Display string `json:"display,omitzero"`
+}
+
+// OutputConfig sets the effort and the format of the output.
+type OutputConfig struct {
+	// Effort is low, medium, high, xhigh or max.
+	Effort string                    `json:"effort,omitzero"`
+	Format *OutputFormat             `json:"format,omitzero"`
+	Extra  map[string]jsontext.Value `json:",embed"`
 }
 
 // Metadata identifies the end user.

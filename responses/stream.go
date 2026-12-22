@@ -26,6 +26,10 @@ type decoder struct {
 	parts   map[string]int // wire key to IR index of open parts
 	args    map[int]bool   // tool parts that received argument deltas
 	summary map[int]int    // last summary index per reasoning part
+	// What the items of the stream were, for a last event whose response
+	// leaves its output out.
+	called, refused bool
+	searches        int64
 }
 
 func key(kind string, output, content int) string {
@@ -57,7 +61,13 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	}
 	var ev StreamEvent
 	if err := json.Unmarshal(e.Data, &ev); err != nil {
-		return loom.Malformed(err)
+		// The items came in events of their own, so what the last event
+		// says about the whole response counts even when they cannot be read.
+		last, ok := lastEvent(e.Data)
+		if !ok {
+			return loom.Malformed(err)
+		}
+		ev = last
 	}
 	switch ev.Type {
 	case "response.created":
@@ -79,9 +89,11 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		}
 	case "response.content_part.added":
 		if ev.Part != nil && (ev.Part.Type == "output_text" || ev.Part.Type == "refusal") {
+			d.refused = d.refused || ev.Part.Type == "refusal"
 			return d.open(key("t", ev.OutputIndex, ev.ContentIndex), loom.Event{Part: loom.PartText}, emit)
 		}
 	case "response.output_text.delta", "response.refusal.delta":
+		d.refused = d.refused || ev.Type == "response.refusal.delta"
 		k := key("t", ev.OutputIndex, ev.ContentIndex)
 		if err := d.open(k, loom.Event{Part: loom.PartText}, emit); err != nil {
 			return err
@@ -162,6 +174,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			if err := d.open(k, loom.Event{Part: loom.PartToolCall, ID: it.CallID, Name: it.Name}, emit); err != nil {
 				return err
 			}
+			d.called = true
 			i := d.parts[k]
 			if !d.args[i] && it.Arguments != nil && *it.Arguments != "" {
 				if err := emit(loom.Event{Kind: loom.EventArgs, Index: i, Text: *it.Arguments}); err != nil {
@@ -182,6 +195,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 				}
 			}
 		case "web_search_call":
+			d.searches++
 			i := d.next
 			d.next++
 			if err := emit(loom.Event{Kind: loom.EventPartStart, Index: i, Part: loom.PartWebSearch, Search: decodeSearch(*it)}); err != nil {
@@ -198,6 +212,12 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		}
 		d.stopped = true
 		r := decodeResponse(ev.Response)
+		r.Usage.WebSearches = max(r.Usage.WebSearches, d.searches)
+		if r.Stop == loom.StopEnd && d.called {
+			r.Stop = loom.StopToolUse
+		} else if r.Stop == loom.StopEnd && d.refused {
+			r.Stop = loom.StopRefusal
+		}
 		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: r.Usage}); err != nil {
 			return err
 		}
@@ -208,7 +228,9 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			msg, code = ev.Response.Error.Message, ev.Response.Error.Code
 		}
 		if ev.Response != nil && ev.Response.Usage != nil {
-			if err := emit(loom.Event{Kind: loom.EventUsage, Usage: decodeUsage(ev.Response.Usage)}); err != nil {
+			u := decodeUsage(ev.Response.Usage)
+			u.WebSearches = d.searches
+			if err := emit(loom.Event{Kind: loom.EventUsage, Usage: u}); err != nil {
 				return err
 			}
 		}
@@ -216,9 +238,38 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: errorKind(code), Message: msg, Type: code}})
 	case "error":
 		d.stopped = true
+		if ev.Message == "" && ev.Code == "" {
+			// The API also nests the error, as its error bodies do.
+			return emit(loom.Event{Kind: loom.EventError, Err: decodeError(e.Data)})
+		}
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: errorKind(ev.Code), Message: ev.Message, Type: ev.Code}})
 	}
 	return nil
+}
+
+// lastEvent reads the last event of a stream without the output of its
+// response.
+func lastEvent(data []byte) (StreamEvent, bool) {
+	var ev struct {
+		Type     string `json:"type"`
+		Response *struct {
+			ID                string             `json:"id"`
+			Model             string             `json:"model"`
+			Status            string             `json:"status"`
+			Usage             *Usage             `json:"usage"`
+			IncompleteDetails *IncompleteDetails `json:"incomplete_details"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(data, &ev) != nil || ev.Response == nil {
+		return StreamEvent{}, false
+	}
+	switch ev.Type {
+	case "response.completed", "response.incomplete", "response.failed":
+	default:
+		return StreamEvent{}, false
+	}
+	r := ev.Response
+	return StreamEvent{Type: ev.Type, Response: &Response{ID: r.ID, Model: r.Model, Status: r.Status, Usage: r.Usage, IncompleteDetails: r.IncompleteDetails}}, true
 }
 
 // cite emits the url_citation annotations of an open text part that its
@@ -274,7 +325,7 @@ func (d *decoder) Close(func(loom.Event) error) error {
 // NewStreamEncoder returns an encoder of Responses stream events, with the
 // event sequence numbers and the full response in the last event.
 func (API) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder {
-	e := &encoder{w: w}
+	e := &encoder{w: w, opts: opts}
 	if opts != nil {
 		e.model = opts.Model
 	}
@@ -283,6 +334,7 @@ func (API) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder 
 
 type encoder struct {
 	w       io.Writer
+	opts    *loom.Options
 	model   string
 	id      string
 	created int64
@@ -306,6 +358,7 @@ type current struct {
 	text        strings.Builder
 	sig         loom.Signature
 	search      *loom.Search
+	media       *loom.Media
 	annotations []jsontext.Value
 }
 
@@ -367,6 +420,9 @@ func (e *encoder) Encode(ev loom.Event) error {
 		}
 		return e.start(ev.ID, ev.Model, ev.Created)
 	case loom.EventPartStart:
+		if ev.Part == loom.PartFile || (ev.Part == loom.PartImage && !isImage(ev.Part, ev.Media)) {
+			return e.opts.Lose("assistant " + ev.Part.String())
+		}
 		return e.open(ev.Index, ev.Part, ev)
 	case loom.EventText:
 		if err := e.ensure(ev.Index, loom.PartText); err != nil {
@@ -494,6 +550,13 @@ func (e *encoder) open(index int, kind loom.PartKind, ev loom.Event) error {
 			return err
 		}
 		return e.emit(frame{Type: "response.web_search_call.in_progress", ItemID: c.item.ID, OutputIndex: &c.out})
+	case loom.PartImage:
+		c.media = ev.Media
+		c.item = imageItem(itemID("ig_", e.id, c.out), "in_progress", ev.Media)
+		if err := e.emit(frame{Type: "response.output_item.added", OutputIndex: &c.out, Item: &c.item}); err != nil {
+			return err
+		}
+		return e.emit(frame{Type: "response.image_generation_call.in_progress", ItemID: c.item.ID, OutputIndex: &c.out})
 	default:
 		c.kind = loom.PartText
 		c.item = messageItem(itemID("msg_", e.id, c.out), "in_progress", nil)
@@ -537,6 +600,11 @@ func (e *encoder) finish() error {
 			return err
 		}
 		done = searchItem(c.item.ID, "completed", c.search)
+	case loom.PartImage:
+		if err := e.emit(frame{Type: "response.image_generation_call.completed", ItemID: c.item.ID, OutputIndex: &c.out}); err != nil {
+			return err
+		}
+		done = imageItem(c.item.ID, "completed", c.media)
 	default:
 		annotations := c.annotations
 		if annotations == nil {

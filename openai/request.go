@@ -3,6 +3,7 @@ package openai
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"strings"
 
 	"github.com/luminyra/loom"
@@ -65,18 +66,19 @@ func (Chat) DecodeRequest(body []byte) (*loom.Request, error) {
 			r.WebSearch.Location = &loom.Location{Country: a.Country, Region: a.Region, City: a.City, Timezone: a.Timezone}
 		}
 	}
+	var lost jsonx.Lost
 	for _, m := range w.Messages {
 		switch m.Role {
 		case "system", "developer":
-			r.System = append(r.System, decodeContent(m.Content)...)
+			r.System = append(r.System, decodeContent(m.Content, &lost)...)
 		case "user":
-			r.Messages = append(r.Messages, loom.Message{Role: loom.RoleUser, Parts: decodeContent(m.Content)})
+			r.Messages = append(r.Messages, loom.Message{Role: loom.RoleUser, Parts: decodeContent(m.Content, &lost)})
 		case "assistant":
 			var parts []loom.Part
 			if t := m.ReasoningContent + m.Reasoning; t != "" {
 				parts = append(parts, loom.Part{Kind: loom.PartThinking, Text: t})
 			}
-			parts = append(parts, decodeContent(m.Content)...)
+			parts = append(parts, decodeContent(m.Content, &lost)...)
 			if m.Refusal != "" {
 				parts = append(parts, loom.Text(m.Refusal))
 			}
@@ -85,16 +87,18 @@ func (Chat) DecodeRequest(body []byte) (*loom.Request, error) {
 			}
 			r.Messages = append(r.Messages, loom.Message{Role: loom.RoleAssistant, Parts: parts})
 		case "tool":
-			part := loom.Part{Kind: loom.PartToolResult, ToolResult: &loom.ToolResult{CallID: m.ToolCallID, Content: decodeContent(m.Content)}}
+			part := loom.Part{Kind: loom.PartToolResult, ToolResult: &loom.ToolResult{CallID: m.ToolCallID, Content: decodeContent(m.Content, &lost)}}
 			if n := len(r.Messages); n > 0 && r.Messages[n-1].Role == loom.RoleUser && onlyResults(r.Messages[n-1].Parts) {
 				r.Messages[n-1].Parts = append(r.Messages[n-1].Parts, part)
 			} else {
 				r.Messages = append(r.Messages, loom.Message{Role: loom.RoleUser, Parts: []loom.Part{part}})
 			}
+		default:
+			lost.Add(m.Role + " message")
 		}
 	}
-	if len(w.Extra) > 0 {
-		r.Extra = loom.Extra{Dialect: name, Members: w.Extra}
+	if extra := lost.Into(w.Extra); len(extra) > 0 {
+		r.Extra = loom.Extra{Dialect: name, Members: extra}
 	}
 	return r, nil
 }
@@ -154,7 +158,9 @@ func decodeToolChoice(v jsontext.Value) (*loom.ToolChoice, error) {
 	return &loom.ToolChoice{Mode: loom.ToolNamed, Name: o.Function.Name}, nil
 }
 
-func decodeContent(c Content) []loom.Part {
+// decodeContent reads content, adding to lost the kinds of parts that have no
+// neutral form.
+func decodeContent(c Content, lost *jsonx.Lost) []loom.Part {
 	if c.Parts == nil {
 		if c.Text == "" {
 			return nil
@@ -190,9 +196,41 @@ func decodeContent(c Content) []loom.Part {
 				m.MIMEType, m.Data = "application/pdf", p.File.FileData
 			}
 			parts = append(parts, loom.Part{Kind: loom.PartFile, Media: m})
+		case "input_audio":
+			var a inputAudio
+			if json.Unmarshal(p.InputAudio, &a) != nil || a.Data == "" || a.Format == "" {
+				lost.Add(p.Type)
+				continue
+			}
+			parts = append(parts, loom.Part{Kind: loom.PartFile, Media: &loom.Media{MIMEType: "audio/" + a.Format, Data: a.Data}})
+		default:
+			lost.Add(p.Type)
 		}
 	}
 	return parts
+}
+
+// inputAudio is the content of an input_audio part.
+type inputAudio struct {
+	Data   string `json:"data"`
+	Format string `json:"format"`
+}
+
+// audioPart renders inline audio, of which the API takes WAV and MP3.
+func audioPart(m *loom.Media) (ContentPart, bool) {
+	a := inputAudio{Data: m.Data}
+	mime, _, _ := strings.Cut(strings.ToLower(m.MIMEType), ";")
+	switch mime {
+	case "audio/wav", "audio/x-wav", "audio/wave":
+		a.Format = "wav"
+	case "audio/mp3", "audio/mpeg":
+		a.Format = "mp3"
+	}
+	if a.Data == "" || a.Format == "" {
+		return ContentPart{}, false
+	}
+	v, _ := wire.Marshal(a)
+	return ContentPart{Type: "input_audio", InputAudio: v}, true
 }
 
 // EncodeRequest renders req as a Chat Completions request body.
@@ -304,7 +342,8 @@ func (c Chat) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error)
 	if err := opts.LoseExtra(name, r.Extra); err != nil {
 		return nil, err
 	}
-	w.Extra = r.Extra.For(name)
+	w.Extra = maps.Clone(r.Extra.For(name))
+	maps.DeleteFunc(w.Extra, func(k string, _ jsontext.Value) bool { return jsonx.IsLost(k) })
 	return wire.Marshal(&w)
 }
 
@@ -371,6 +410,14 @@ func (c Chat) encodeContent(parts []loom.Part, opts *loom.Options) (Content, err
 			out = append(out, ContentPart{Type: "image_url", ImageURL: &ImageURL{URL: url, Detail: m.Detail}})
 		case loom.PartFile:
 			m := p.Media
+			if wire.IsAudio(m.MIMEType) {
+				if audio, ok := audioPart(m); ok {
+					out = append(out, audio)
+				} else if err := opts.Lose("audio input"); err != nil {
+					return Content{}, err
+				}
+				continue
+			}
 			f := &File{FileID: m.FileID, Filename: m.Filename}
 			if m.Data != "" {
 				f.FileData = wire.DataURL(m.MIMEType, m.Data)

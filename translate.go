@@ -34,6 +34,11 @@ func TranslateRequest(body []byte, from, to Dialect, opts Options) ([]byte, erro
 		return nil, err
 	}
 	req.Messages = PairToolCalls(req.Messages)
+	if r := req.Reasoning; r != nil && from.Name() == "anthropic" && (r.Effort == "xhigh" || r.Effort == "max") {
+		// Claude Code and others set these for Claude; many models of
+		// other vendors reject a request that names them.
+		r.Effort = "high"
+	}
 	return EncodeRequest(req, to, opts)
 }
 
@@ -91,6 +96,17 @@ func addMembers(obj []byte, add map[string]jsontext.Value) ([]byte, error) {
 	return append(out, obj[end:]...), nil
 }
 
+// maxEventSize bounds one event of an upstream stream. An event carries a
+// whole generated image, and the last event of a Responses stream the whole
+// answer. A buffer grows only as large as the events that arrive.
+const maxEventSize = 64 << 20
+
+func newReader(r io.Reader) *sse.Reader {
+	reader := sse.NewReader(r)
+	reader.MaxEventSize = maxEventSize
+	return reader
+}
+
 // Summary describes the upstream's answer, as the gen_ai.response
 // attributes of OpenTelemetry describe it: who answered, under which ID,
 // why it stopped and what it cost. It is read before [Options.Model]
@@ -133,12 +149,17 @@ func (s *Summary) observe(e Event) {
 // Between the same dialect the body passes through unchanged, except for
 // the model it names when opts.Model is set; filling [Options.Summary]
 // then costs a decode of the body.
+//
+// A body that reports a failure under a success status, such as an error
+// object instead of choices or a Responses status of failed, returns that
+// *[Error] with the usage the body reports, so that a gateway can try
+// another upstream. Between the same dialect it also returns the body.
 func TranslateResponse(body []byte, from, to Dialect, opts Options) ([]byte, Usage, error) {
 	if Same(from, to) {
 		u, err := from.ResponseUsage(body)
 		if opts.Summary != nil {
 			*opts.Summary = Summary{}
-			if r, derr := from.DecodeResponse(body); derr == nil {
+			if r, _ := from.DecodeResponse(body); r != nil {
 				opts.Summary.set(r)
 			}
 			opts.Summary.Usage = u
@@ -149,14 +170,14 @@ func TranslateResponse(body []byte, from, to Dialect, opts Options) ([]byte, Usa
 		return body, u, err
 	}
 	resp, err := from.DecodeResponse(body)
-	if err != nil {
-		if opts.Summary != nil {
-			*opts.Summary = Summary{}
-		}
-		return nil, Usage{}, err
+	if resp == nil {
+		resp = &Response{}
 	}
 	if opts.Summary != nil {
 		opts.Summary.set(resp)
+	}
+	if err != nil {
+		return nil, resp.Usage, err
 	}
 	out, err := to.EncodeResponse(resp, &opts)
 	return out, resp.Usage, err
@@ -213,7 +234,7 @@ func TranslateStream(ctx context.Context, r io.Reader, from, to Dialect, w io.Wr
 		}
 	}
 	flush := flusher(w)
-	reader := sse.NewReader(r)
+	reader := newReader(r)
 	dec := from.NewStreamDecoder()
 	fail := func(enc StreamEncoder, err error) (Usage, error) {
 		if upstreamErr != nil {
@@ -335,6 +356,8 @@ func Events(r *Response) []Event {
 			start.Signature = p.Signature
 		case PartWebSearch:
 			start.Search = p.Search
+		case PartImage, PartFile:
+			start.Media, start.Signature = p.Media, p.Signature
 		}
 		events = append(events, start)
 		switch p.Kind {

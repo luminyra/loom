@@ -190,6 +190,8 @@ type Completion struct {
 	Choices           []Choice `json:"choices"`
 	Usage             *Usage   `json:"usage,omitzero"`
 	SystemFingerprint string   `json:"system_fingerprint,omitzero"`
+	// Error is what some providers send instead of choices, with status 200.
+	Error jsontext.Value `json:"error,omitzero"`
 }
 
 // Choice is one generated message.

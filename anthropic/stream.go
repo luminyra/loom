@@ -180,9 +180,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			if next.CacheRead > 0 {
 				d.usage.CacheRead = next.CacheRead
 			}
-			if next.CacheWrite5m+next.CacheWrite1h > 0 {
-				d.usage.CacheWrite5m, d.usage.CacheWrite1h = next.CacheWrite5m, next.CacheWrite1h
-			}
+			d.cacheWrites(u, next)
 			return emit(loom.Event{Kind: loom.EventUsage, Usage: d.usage})
 		}
 	case "message_stop":
@@ -199,6 +197,23 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: k, Message: ev.Error.Message, Type: ev.Error.Type}})
 	}
 	return nil
+}
+
+// cacheWrites updates the cache writes from a message_delta. Its usage
+// repeats their total without the lifetimes that message_start told apart, so
+// only what the total grew by is new.
+func (d *decoder) cacheWrites(u *Usage, next loom.Usage) {
+	total := next.CacheWrite5m + next.CacheWrite1h
+	grown := total - d.usage.CacheWrite5m - d.usage.CacheWrite1h
+	switch {
+	case total == 0:
+	case u.CacheCreation != nil || grown < 0:
+		d.usage.CacheWrite5m, d.usage.CacheWrite1h = next.CacheWrite5m, next.CacheWrite1h
+	case d.usage.CacheWrite1h > 0 && d.usage.CacheWrite5m == 0:
+		d.usage.CacheWrite1h += grown
+	default:
+		d.usage.CacheWrite5m += grown
+	}
 }
 
 // pendingSearch is the server_tool_use block of a web search.
@@ -283,7 +298,7 @@ func (d *decoder) Close(func(loom.Event) error) error {
 
 // NewStreamEncoder returns an encoder of Messages stream events.
 func (Messages) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder {
-	e := &encoder{w: w, open: -1, blocks: map[int]block{}}
+	e := &encoder{w: w, opts: opts, open: -1, blocks: map[int]block{}}
 	if opts != nil {
 		e.model = opts.Model
 	}
@@ -297,6 +312,7 @@ type block struct {
 
 type encoder struct {
 	w       io.Writer
+	opts    *loom.Options
 	model   string
 	id      string
 	started bool
@@ -407,6 +423,9 @@ func (e *encoder) Encode(ev loom.Event) error {
 	case loom.EventPartStart:
 		if ev.Part == loom.PartWebSearch {
 			return e.search(ev.Search)
+		}
+		if ev.Part == loom.PartImage || ev.Part == loom.PartFile {
+			return e.opts.Lose("assistant " + ev.Part.String())
 		}
 		return e.open1(ev.Index, ev.Part, ev)
 	case loom.EventCitation:

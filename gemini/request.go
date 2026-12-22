@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 )
 
@@ -41,7 +42,7 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 		r.MaxTokens, r.Stop = g.MaxOutputTokens, g.StopSequences
 		schema := g.ResponseJSONSchema
 		if len(schema) == 0 {
-			schema = g.ResponseSchema
+			schema = jsonSchema(g.ResponseSchema)
 		}
 		if len(schema) > 0 {
 			r.Format = &loom.Format{Kind: loom.FormatJSONSchema, Schema: schema}
@@ -49,7 +50,10 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 			r.Format = &loom.Format{Kind: loom.FormatJSON}
 		}
 		if t := g.ThinkingConfig; t != nil {
-			r.Reasoning = &loom.Reasoning{Effort: t.ThinkingLevel}
+			r.Reasoning = &loom.Reasoning{}
+			if t.ThinkingLevel != "THINKING_LEVEL_UNSPECIFIED" {
+				r.Reasoning.Effort = strings.ToLower(t.ThinkingLevel)
+			}
 			if t.ThinkingBudget != nil {
 				switch b := *t.ThinkingBudget; {
 				case b == 0:
@@ -68,7 +72,7 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 		for _, f := range t.FunctionDeclarations {
 			params := f.ParametersJSONSchema
 			if len(params) == 0 {
-				params = f.Parameters
+				params = jsonSchema(f.Parameters)
 			}
 			r.Tools = append(r.Tools, loom.Tool{Name: f.Name, Description: f.Description, Parameters: params})
 		}
@@ -161,10 +165,8 @@ func decodeParts(parts []Part, scope string, i int, calls map[string][]string) [
 				}
 			}
 			lp = loom.Part{Kind: loom.PartToolResult, ToolResult: decodeResult(id, fr)}
-		case p.InlineData != nil:
-			lp = media(p.InlineData.MimeType, &loom.Media{MIMEType: p.InlineData.MimeType, Data: p.InlineData.Data})
-		case p.FileData != nil:
-			lp = media(p.FileData.MimeType, &loom.Media{MIMEType: p.FileData.MimeType, URL: p.FileData.FileURI})
+		case p.InlineData != nil, p.FileData != nil:
+			lp = partMedia(p)
 		case p.Text != nil:
 			lp = loom.Text(*p.Text)
 			if p.Thought {
@@ -191,6 +193,14 @@ func indexOf(s []string, v string) int {
 		}
 	}
 	return -1
+}
+
+// partMedia reads the inline data or the file of a part that has one.
+func partMedia(p Part) loom.Part {
+	if d := p.InlineData; d != nil {
+		return media(d.MimeType, &loom.Media{MIMEType: d.MimeType, Data: d.Data})
+	}
+	return media(p.FileData.MimeType, &loom.Media{MIMEType: p.FileData.MimeType, URL: p.FileData.FileURI})
 }
 
 func media(mime string, m *loom.Media) loom.Part {
@@ -316,6 +326,9 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 		case genConfigKey:
 			_ = json.Unmarshal(v, &g.Extra)
 		default:
+			if jsonx.IsLost(k) {
+				continue
+			}
 			if w.Extra == nil {
 				w.Extra = map[string]jsontext.Value{}
 			}
@@ -345,19 +358,11 @@ func encodeParts(parts []loom.Part, names map[string]string, model bool, opts *l
 			t := p.Text
 			gp = Part{Text: &t, Thought: true, ThoughtSignature: sig}
 		case loom.PartImage, loom.PartFile:
-			m := p.Media
-			switch {
-			case m.Data != "":
-				gp.InlineData = &Blob{MimeType: m.MIMEType, Data: m.Data}
-			case m.URL != "" || m.FileID != "":
-				uri := m.URL
-				if uri == "" {
-					uri = m.FileID
-				}
-				gp.FileData = &FileData{MimeType: m.MIMEType, FileURI: uri}
-			default:
+			mp, ok := mediaPart(p.Media)
+			if !ok {
 				continue
 			}
+			gp = mp
 		case loom.PartToolCall:
 			if sig == "" {
 				sig = SkipSignature

@@ -3,10 +3,12 @@ package anthropic
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 )
 
@@ -16,6 +18,7 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
 	}
+	var lost jsonx.Lost
 	r := &loom.Request{
 		Model:       w.Model,
 		MaxTokens:   w.MaxTokens,
@@ -29,7 +32,7 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 		r.User = w.Metadata.UserID
 	}
 	if w.System.Blocks != nil {
-		r.System = decodeBlocks(w.System.Blocks)
+		r.System = decodeBlocks(w.System.Blocks, &lost)
 	} else if w.System.Text != "" {
 		r.System = []loom.Part{loom.Text(w.System.Text)}
 	}
@@ -43,8 +46,29 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 			r.Reasoning = &loom.Reasoning{}
 		}
 	}
-	if f := w.OutputFormat; f != nil && f.Type == "json_schema" {
-		r.Format = &loom.Format{Kind: loom.FormatJSONSchema, Schema: f.Schema}
+	extra := w.Extra
+	format := w.OutputFormat
+	if oc := w.OutputConfig; oc != nil {
+		if oc.Effort != "" {
+			if r.Reasoning == nil {
+				r.Reasoning = &loom.Reasoning{}
+			}
+			r.Reasoning.Effort = oc.Effort
+		}
+		if oc.Format != nil {
+			format = oc.Format
+		}
+		if len(oc.Extra) > 0 {
+			// Options such as task_budget have no neutral form.
+			extra = maps.Clone(extra)
+			if extra == nil {
+				extra = map[string]jsontext.Value{}
+			}
+			extra[outputConfigKey], _ = wire.Marshal(oc.Extra)
+		}
+	}
+	if format != nil && format.Type == "json_schema" {
+		r.Format = &loom.Format{Kind: loom.FormatJSONSchema, Schema: format.Schema}
 	}
 	var server []Tool
 	searchName := ""
@@ -87,13 +111,13 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 		}
 		var parts []loom.Part
 		if m.Content.Blocks != nil {
-			parts = decodeBlocks(m.Content.Blocks)
+			parts = decodeBlocks(m.Content.Blocks, &lost)
 		} else if m.Content.Text != "" {
 			parts = []loom.Part{loom.Text(m.Content.Text)}
 		}
 		r.Messages = append(r.Messages, loom.Message{Role: role, Parts: parts})
 	}
-	extra := w.Extra
+	extra = lost.Into(extra)
 	if len(server) > 0 {
 		// Server tools have no neutral form; keep them for a same-dialect
 		// encoder, which appends them to the tools.
@@ -112,6 +136,9 @@ func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
 // member has.
 const serverToolsKey = " server tools"
 
+// outputConfigKey keeps the members of output_config without a neutral form.
+const outputConfigKey = "output_config"
+
 func decodeCache(c *CacheControl) *loom.Cache {
 	if c == nil {
 		return nil
@@ -126,7 +153,9 @@ func encodeCache(c *loom.Cache) *CacheControl {
 	return &CacheControl{Type: "ephemeral", TTL: c.TTL}
 }
 
-func decodeBlocks(blocks []Block) []loom.Part {
+// decodeBlocks reads content blocks, adding to lost the kinds that have no
+// neutral form.
+func decodeBlocks(blocks []Block, lost *jsonx.Lost) []loom.Part {
 	parts := make([]loom.Part, 0, len(blocks))
 	for _, b := range blocks {
 		var p loom.Part
@@ -171,7 +200,7 @@ func decodeBlocks(blocks []Block) []loom.Part {
 			res := &loom.ToolResult{CallID: b.ToolUseID, IsError: b.IsError}
 			if c := b.Content; c != nil {
 				if c.Blocks != nil {
-					res.Content = decodeBlocks(c.Blocks)
+					res.Content = decodeBlocks(c.Blocks, lost)
 				} else if c.Text != "" {
 					res.Content = []loom.Part{loom.Text(c.Text)}
 				}
@@ -187,7 +216,10 @@ func decodeBlocks(blocks []Block) []loom.Part {
 			}
 		case "redacted_thinking":
 			p = loom.Part{Kind: loom.PartRedactedThinking, Signature: loom.ParseSignature(name, b.Data)}
+		case "search_result":
+			p = searchResultText(b)
 		default:
+			lost.Add(b.Type)
 			continue
 		}
 		p.Cache = decodeCache(b.CacheControl)
@@ -196,9 +228,27 @@ func decodeBlocks(blocks []Block) []loom.Part {
 	return parts
 }
 
+// searchResultText renders a search_result block, a source the client gives
+// the model, as text.
+func searchResultText(b Block) loom.Part {
+	var text strings.Builder
+	text.WriteString(b.Title)
+	if b.Source != nil && b.Source.URL != "" {
+		text.WriteString("\n" + b.Source.URL)
+	}
+	if b.Content != nil {
+		for _, c := range b.Content.Blocks {
+			text.WriteString("\n" + c.Text)
+		}
+	}
+	return loom.Text(strings.TrimPrefix(text.String(), "\n"))
+}
+
 // EncodeRequest renders req as a Messages request body. Consecutive
 // messages of one role are merged, tool results move to the front of their
 // message, and max_tokens is set, since Anthropic requires all three.
+// Reasoning is adaptive thinking with an effort on Claude 4.6 and later, and
+// a token budget on earlier models and those of other vendors.
 func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 	w := Request{
 		Model:         opts.ModelOr(r.Model),
@@ -216,27 +266,16 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 	if r.User != "" {
 		w.Metadata = &Metadata{UserID: r.User}
 	}
+	rules := rulesOf(w.Model)
+	var config OutputConfig
 	if rs := r.Reasoning; rs != nil {
-		if rs.Disabled {
-			w.Thinking = &Thinking{Type: "disabled"}
-		} else {
-			budget := max(rs.Budget(), 1024)
-			if w.MaxTokens <= budget {
-				w.MaxTokens = budget + opts.DefaultMaxTokens()
-			}
-			w.Thinking = &Thinking{Type: "enabled", BudgetTokens: budget}
-			// Thinking requires the default sampling.
-			if w.Temperature != nil || w.TopK != nil {
-				if err := opts.Lose("sampling with thinking"); err != nil {
-					return nil, err
-				}
-				w.Temperature, w.TopK = nil, nil
-			}
+		if err := encodeReasoning(&w, &config, rs, rules, r.MaxTokens == 0, opts); err != nil {
+			return nil, err
 		}
 	}
 	if f := r.Format; f != nil {
 		if f.Kind == loom.FormatJSONSchema && len(f.Schema) > 0 {
-			w.OutputFormat = &OutputFormat{Type: "json_schema", Schema: f.Schema}
+			config.Format = &OutputFormat{Type: "json_schema", Schema: f.Schema}
 		} else if err := opts.Lose("json mode"); err != nil {
 			return nil, err
 		}
@@ -263,7 +302,7 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 	if ws := r.WebSearch; ws != nil {
 		w.Tools = append(w.Tools, encodeSearchTool(ws))
 		if tc := r.ToolChoice; ws.Required && (tc == nil || tc.Mode == loom.ToolAuto || tc.Mode == loom.ToolRequired) {
-			if w.Thinking != nil && w.Thinking.Type == "enabled" {
+			if w.Thinking != nil && w.Thinking.Type != "disabled" {
 				if err := opts.Lose("forced web search with thinking"); err != nil {
 					return nil, err
 				}
@@ -331,17 +370,72 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 	if extra := r.Extra.For(name); len(extra) > 0 {
 		w.Extra = make(map[string]jsontext.Value, len(extra))
 		for k, v := range extra {
-			if k == serverToolsKey {
+			switch {
+			case k == serverToolsKey:
 				var server []Tool
 				if err := json.Unmarshal(v, &server); err == nil {
 					w.Tools = append(w.Tools, server...)
 				}
-				continue
+			case k == outputConfigKey:
+				_ = json.Unmarshal(v, &config.Extra)
+			case !jsonx.IsLost(k):
+				w.Extra[k] = v
 			}
-			w.Extra[k] = v
 		}
 	}
+	if config.Effort != "" || config.Format != nil || len(config.Extra) > 0 {
+		w.OutputConfig = &config
+	}
 	return wire.Marshal(&w)
+}
+
+// encodeReasoning sets the thinking of w and the effort of config by the
+// rules of its model. defaulted tells that the client set no output limit.
+func encodeReasoning(w *Request, config *OutputConfig, rs *loom.Reasoning, rules modelRules, defaulted bool, opts *loom.Options) error {
+	if rules.effort {
+		config.Effort = rules.level(rs.Effort)
+		if rs.Effort == "" && rs.BudgetTokens > 0 && rules.adaptive {
+			config.Effort = rules.level(rs.Level())
+		}
+	}
+	budget := max(rs.Budget(), 1024)
+	// The output limit includes thinking.
+	room := budget + opts.DefaultMaxTokens()
+	switch {
+	case rs.Disabled && rules.disable:
+		w.Thinking = &Thinking{Type: "disabled"}
+		if config.Effort == "xhigh" || config.Effort == "max" {
+			config.Effort = "high" // the most that goes without thinking
+		}
+		return nil
+	case rs.Disabled:
+		// The model always thinks. The least effort comes closest.
+		if err := opts.Lose("disabled thinking"); err != nil {
+			return err
+		}
+		if config.Effort == "" {
+			config.Effort = "low"
+		}
+	case rules.adaptive:
+		// These models leave the text of their thinking out unless asked.
+		w.Thinking = &Thinking{Type: "adaptive", Display: "summarized"}
+		if defaulted && w.MaxTokens <= budget {
+			w.MaxTokens = room
+		}
+	default:
+		if w.MaxTokens <= budget {
+			w.MaxTokens = room
+		}
+		w.Thinking = &Thinking{Type: "enabled", BudgetTokens: budget}
+	}
+	// Thinking requires the default sampling.
+	if w.Temperature != nil || w.TopK != nil {
+		if err := opts.Lose("sampling with thinking"); err != nil {
+			return err
+		}
+		w.Temperature, w.TopK = nil, nil
+	}
+	return nil
 }
 
 // resultsFirst moves tool results ahead of the other blocks, keeping order.
@@ -368,6 +462,15 @@ func encodeParts(parts []loom.Part, opts *loom.Options) ([]Block, error) {
 			}
 			b = Block{Type: "text", Text: p.Text}
 		case loom.PartImage, loom.PartFile:
+			if p.Media == nil {
+				continue
+			}
+			if wire.IsAudio(p.Media.MIMEType) {
+				if err := opts.Lose("audio input"); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			b.Type = "image"
 			if p.Kind == loom.PartFile {
 				b.Type = "document"

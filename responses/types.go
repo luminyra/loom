@@ -3,6 +3,7 @@ package responses
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 )
 
 // Request is a Responses request body.
@@ -74,8 +75,34 @@ type Item struct {
 	// reasoning
 	Summary          []Part `json:"summary,omitzero"`
 	EncryptedContent string `json:"encrypted_content,omitzero"`
+	// custom_tool_call
+	Input *string `json:"input,omitzero"`
 	// web_search_call
 	Action *Action `json:"action,omitzero"`
+	// image_generation_call
+	Result       *string `json:"result,omitzero"`
+	OutputFormat string  `json:"output_format,omitzero"`
+}
+
+// anyString reads a string member that holds another JSON value as the text
+// of that value.
+var anyString = json.WithUnmarshalers(json.UnmarshalFromFunc(func(d *jsontext.Decoder, s *string) error {
+	if k := d.PeekKind(); k == '"' || k == 'n' {
+		return errors.ErrUnsupported
+	}
+	v, err := d.ReadValue()
+	*s = string(v)
+	return err
+}))
+
+// UnmarshalJSONFrom reads an item of any type. The item types share member
+// names but not their shapes: the arguments of a tool_search_call are an
+// object where those of a function_call are a string. A string member with
+// another value gets its JSON text, so that an item loom does not know never
+// fails the whole response or request.
+func (it *Item) UnmarshalJSONFrom(d *jsontext.Decoder) error {
+	type plain Item
+	return json.UnmarshalDecode(d, (*plain)(it), anyString)
 }
 
 // Action is what a web_search_call item did.
@@ -239,6 +266,9 @@ type Usage struct {
 // InputDetails breaks down input tokens.
 type InputDetails struct {
 	CachedTokens int64 `json:"cached_tokens"`
+	// CacheWriteTokens are the tokens written to the cache, which
+	// CachedTokens excludes.
+	CacheWriteTokens int64 `json:"cache_write_tokens,omitzero"`
 }
 
 // OutputDetails breaks down output tokens.

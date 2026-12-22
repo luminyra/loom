@@ -1,17 +1,39 @@
 package responses
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 	"github.com/luminyra/loom/openai"
 )
 
-// DecodeResponse parses a Responses response body.
+// DecodeResponse parses a Responses response body. One with status failed,
+// or that reports an error instead of an answer, fails with that
+// *loom.Error, beside a response with the usage it reports.
 func (API) DecodeResponse(body []byte) (*loom.Response, error) {
+	u, err := usageOf(body)
+	if err != nil {
+		if _, ok := errors.AsType[*loom.Error](err); !ok {
+			return nil, err
+		}
+		r := &loom.Response{Usage: u}
+		var w struct {
+			ID     string `json:"id"`
+			Model  string `json:"model"`
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(body, &w) == nil {
+			r.ID, r.Model, r.RawStop = w.ID, w.Model, w.Status
+		}
+		return r, err
+	}
 	var w Response
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
@@ -81,11 +103,13 @@ func decodeUsage(u *Usage) loom.Usage {
 	if u == nil {
 		return loom.Usage{}
 	}
+	d := u.InputTokensDetails
 	return loom.Usage{
-		Input:     max(0, u.InputTokens-u.InputTokensDetails.CachedTokens),
-		CacheRead: u.InputTokensDetails.CachedTokens,
-		Output:    u.OutputTokens,
-		Reasoning: u.OutputTokensDetails.ReasoningTokens,
+		Input:        max(0, u.InputTokens-d.CachedTokens-d.CacheWriteTokens),
+		CacheRead:    d.CachedTokens,
+		CacheWrite5m: d.CacheWriteTokens,
+		Output:       u.OutputTokens,
+		Reasoning:    u.OutputTokensDetails.ReasoningTokens,
 	}
 }
 
@@ -148,6 +172,15 @@ func (API) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) 
 		case loom.PartToolCall:
 			flush()
 			w.Output = append(w.Output, callItem(itemID("fc_", w.ID, len(w.Output)), "completed", p.ToolCall.ID, p.ToolCall.Name, wire.ArgsString(p.ToolCall.Args)))
+		case loom.PartImage, loom.PartFile:
+			if !isImage(p.Kind, p.Media) {
+				if err := opts.Lose("assistant " + p.Kind.String()); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			flush()
+			w.Output = append(w.Output, imageItem(itemID("ig_", w.ID, len(w.Output)), "completed", p.Media))
 		}
 	}
 	flush()
@@ -163,6 +196,23 @@ func messageItem(id, status string, parts []Part) Item {
 
 func callItem(id, status, callID, name, args string) Item {
 	return Item{Type: "function_call", ID: id, Status: status, CallID: callID, Name: name, Arguments: &args}
+}
+
+// isImage reports media that an image_generation_call item can hold: an
+// inline image.
+func isImage(kind loom.PartKind, m *loom.Media) bool {
+	return kind == loom.PartImage && m != nil && m.Data != ""
+}
+
+// imageItem renders a generated image as an image_generation_call item,
+// with the image once it is completed.
+func imageItem(id, status string, m *loom.Media) Item {
+	it := Item{Type: "image_generation_call", ID: id, Status: status}
+	if status == "completed" {
+		it.Result = &m.Data
+		it.OutputFormat = strings.TrimPrefix(m.MIMEType, "image/")
+	}
+	return it
 }
 
 // reasoningItem renders thinking as a reasoning item. A signature of this
@@ -202,10 +252,15 @@ func createdAt(t int64) int64 {
 	return t
 }
 
-// ResponseUsage reads the usage of a response body.
-func (API) ResponseUsage(body []byte) (loom.Usage, error) {
+// ResponseUsage reads the usage of a response body, and its error as
+// DecodeResponse does.
+func (API) ResponseUsage(body []byte) (loom.Usage, error) { return usageOf(body) }
+
+func usageOf(body []byte) (loom.Usage, error) {
 	var w struct {
-		Usage  *Usage `json:"usage"`
+		Status string         `json:"status"`
+		Error  jsontext.Value `json:"error"`
+		Usage  *Usage         `json:"usage"`
 		Output []struct {
 			Type string `json:"type"`
 		} `json:"output"`
@@ -219,7 +274,24 @@ func (API) ResponseUsage(body []byte) (loom.Usage, error) {
 			u.WebSearches++
 		}
 	}
+	hasError := jsonx.HasError(w.Error)
+	switch {
+	case w.Status == "failed" && !hasError:
+		return u, &loom.Error{Message: "response failed"}
+	case w.Status == "failed", w.Status == "" && len(w.Output) == 0 && hasError:
+		return u, decodeError(body)
+	}
 	return u, nil
+}
+
+// decodeError reads the error member of a failed response, or of an error
+// event of a stream.
+func decodeError(body []byte) *loom.Error {
+	e := openai.DecodeError(0, body)
+	if k := errorKind(e.Type); k != loom.ErrorServer {
+		e.Kind = k
+	}
+	return e
 }
 
 // DecodeError parses an error response, which has the Chat Completions

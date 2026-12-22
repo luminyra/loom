@@ -31,7 +31,7 @@ Stream decoding requires a terminal signal. Chat Completions accepts a non-empty
 
 Use loom in a gateway or proxy that puts several LLM providers behind the APIs that clients already speak. It suits a personal or team pool of provider accounts as well as an internal model gateway.
 
-loom covers the chat endpoints: Chat Completions, Responses, Messages and generateContent, and, in the [realtime](#realtime-voice) package, the realtime voice APIs. Other endpoints, such as embeddings, images or token counting, should be passed through only to an upstream of the same dialect. loom does not disguise clients, manage sessions or call providers, and it does not convert audio or the providers' built-in server tools between dialects, except [web search](#web-search).
+loom covers the chat endpoints: Chat Completions, Responses, Messages and generateContent, and, in the [realtime](#realtime-voice) package, the realtime voice APIs. Other endpoints, such as embeddings, images or token counting, should be passed through only to an upstream of the same dialect. loom does not disguise clients, manage sessions or call providers, and it does not convert the providers' built-in server tools between dialects, except [web search](#web-search). [What gets lost](#what-gets-lost) says where audio input goes.
 
 ## Install
 
@@ -115,6 +115,8 @@ func messages(w http.ResponseWriter, r *http.Request) {
 
 Gemini names the model and streaming in the URL rather than the body. Build the upstream URL from `Options.Model` and `Info.Stream`, and for a Gemini client take the model from its URL before calling `TranslateRequest`.
 
+One event of a stream may be up to 64 MiB, since it can hold a whole generated image.
+
 ### Pass a request through
 
 When the client and the upstream speak the same dialect, `TranslateRequest` only replaces the model, and `TranslateResponse` and `TranslateStream` copy the bytes while reading the usage. With `Options.Model` set they also name that model in the response, so a client that asked for an alias sees the alias: the `model` of an OpenAI Chat completion and of each chunk, the `model` of a Responses response and of the `response` in its lifecycle events, the `model` of an Anthropic message and of `message_start`, and Gemini's `modelVersion`. Only that member's bytes change:
@@ -152,6 +154,8 @@ A Responses request with `previous_response_id`, `conversation` or item referenc
 
 `TranslateResponse` and `TranslateStream` return `Usage` in non-overlapping buckets: `Input` is uncached input, `CacheRead`, `CacheWrite5m` and `CacheWrite1h` are the cached parts, and `Output` includes `Reasoning`. `TotalInput` and `Total` add them up. `TranslateStream` returns the usage seen so far when a stream fails part way.
 
+`CacheWrite5m` also holds the cache writes that OpenAI reports, whatever their lifetime. xAI counts reasoning beside the completion tokens; when the reported total shows that, loom adds it to `Output`.
+
 ### Trace the answer
 
 Set `Options.Summary` to learn who answered: the upstream's response `ID`, the `Model` it reports (often a dated snapshot, and never the alias that `Options.Model` puts in the client's body), why it stopped as a normalized `Stop` and as the provider's own `RawStop`, and the `Usage`. A stream fills it as events arrive, so it is complete when `TranslateStream` returns, and holds what was seen when the stream fails part way. These map onto OpenTelemetry's `gen_ai.response.id`, `gen_ai.response.model` and `gen_ai.response.finish_reasons`:
@@ -186,6 +190,20 @@ A response's searches are `PartWebSearch` parts, each a `Search` with its `ID`, 
 ### Translate errors
 
 `TranslateError` reads the upstream's error body and status into an `Error` with an `ErrorKind`, and renders it as the client's dialect expects, so its SDK retries rate limits and overloads correctly. `KindOf` and `StatusOf` map between statuses and kinds; overloaded is 529 for Anthropic clients. `Error.Code` is a machine-readable reason a client can act on, such as a gateway's `web_search_unsupported`. It is written as OpenAI's `error.code`, as a `code` member next to Anthropic's `error.type`, and as the `reason` of a `google.rpc.ErrorInfo` entry in Gemini's `error.details`; decoders read it back from the same places, so it crosses dialects.
+
+Some providers report a failure in a body with status 200: an `error` object instead of an answer, or a Responses `status` of `failed`. `TranslateResponse` returns it as a `*loom.Error`, with the usage the body reports, so that a gateway can try another upstream. Between the same dialect it returns the body as well.
+
+### Think on Claude
+
+Claude models take different thinking settings, so the Anthropic encoder chooses by the model name, also one with a cloud platform's prefix. Name the upstream model in `Options.Model`.
+
+| Model | Reasoning | Reasoning turned off |
+| --- | --- | --- |
+| Claude 4.5 and earlier, and names without `claude-` | `thinking` with `budget_tokens`; Opus 4.5 also gets `output_config.effort` | `disabled` |
+| Claude 4.6, 4.7, 4.8, Opus 5, Sonnet 5, Haiku 5.5 | adaptive `thinking` with `output_config.effort` | `disabled` |
+| Every other Claude model, unknown names included | adaptive `thinking` with `output_config.effort` | cannot be: effort `low`, reported as `disabled thinking` |
+
+`minimal` becomes `low`, and `xhigh` becomes `high` on models without it. Adaptive thinking asks for `display: "summarized"`, since the newer models otherwise leave the text out. A JSON schema is sent as `output_config.format`. In the other direction, `output_config.effort` and `output_config.format` of a Messages request become the target's reasoning effort and output format; `TranslateRequest` turns `xhigh` and `max` into `high`, since many models of other vendors reject them.
 
 ### Realtime voice
 
@@ -231,11 +249,17 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Reasoning signatures | any other provider | Silent; kept in an envelope and restored when the history returns to the origin |
 | Unsigned thinking | Gemini | Silent; Gemini only accepts its own signed thoughts |
 | Gemini function call signatures | a Chat Completions client | Gemini's skip value is sent instead |
-| Thinking with an unsigned tool loop | Anthropic | Thinking is turned off: `thinking without signed history` |
+| Thinking with an unsigned tool loop | Claude 4.5 and earlier | Thinking is turned off: `thinking without signed history` |
 | `temperature`, `top_k` with thinking | Anthropic | `sampling with thinking` |
 | `top_k` | OpenAI Chat (`Dialect`), Responses | `top_k` |
 | Stop sequences | Responses | `stop sequences` |
 | JSON mode without a schema | Anthropic | `json mode` |
+| Turning thinking off | Claude models that always think | `disabled thinking` |
+| Audio input | Anthropic, Responses; formats other than WAV and MP3 also to OpenAI Chat | `audio input` |
+| Content a decoder does not know, such as a `video_url` part or a `tool_search_call` item | any dialect | `<dialect> unsupported <kind>`; the custom tool calls of a Responses history are kept as function calls |
+| Generated images | OpenAI Chat, Anthropic | `assistant image`; Responses gets an `image_generation_call` item |
+| Generated files | every dialect but Gemini | `assistant file` |
+| Tool calls the token limit cut | a Gemini client | `truncated tool call`; Gemini sends calls whole |
 | Images or files in tool results | OpenAI Chat, Gemini | `tool result image`, `tool result file` |
 | Image `detail` | every dialect but OpenAI | Silent |
 | File IDs and file URLs | dialects without that source | `image file_id`, `file url` |

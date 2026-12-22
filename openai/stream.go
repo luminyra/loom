@@ -14,14 +14,14 @@ import (
 )
 
 // NewStreamDecoder returns a decoder of Chat Completions chunks.
-func (Chat) NewStreamDecoder() loom.StreamDecoder { return &decoder{tool: -1, text: -1} }
+func (Chat) NewStreamDecoder() loom.StreamDecoder { return &decoder{text: -1} }
 
 type decoder struct {
 	started bool
 	open    loom.PartKind // kind of the open part, or 0
-	index   int           // index of the open part
+	index   int           // index of the open part, unless it is a tool call
 	next    int           // index of the next part
-	tool    int           // wire index of the open tool call
+	calls   calls
 	stopped bool
 	done    bool
 	usage   loom.Usage
@@ -66,7 +66,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 				return err
 			}
 			d.stopped = true
-			if err := emit(loom.Event{Kind: loom.EventStop, Stop: decodeFinish(*ch.FinishReason), RawStop: *ch.FinishReason}); err != nil {
+			if err := emit(loom.Event{Kind: loom.EventStop, Stop: decodeFinish(*ch.FinishReason, len(d.calls.list) > 0), RawStop: *ch.FinishReason}); err != nil {
 				return err
 			}
 		}
@@ -116,26 +116,19 @@ func (d *decoder) delta(delta Delta, emit func(loom.Event) error) error {
 			return err
 		}
 	}
+	if len(delta.ToolCalls) == 0 {
+		return nil
+	}
+	if d.open != loom.PartToolCall {
+		if err := d.close(emit); err != nil {
+			return err
+		}
+		d.open = loom.PartToolCall
+	}
 	for _, tc := range delta.ToolCalls {
-		i := d.tool
-		if tc.Index != nil {
-			i = *tc.Index
-		}
-		if d.open != loom.PartToolCall || i != d.tool || (tc.ID != "" && i == d.tool && tc.Index == nil) {
-			if err := d.close(emit); err != nil {
-				return err
-			}
-			d.tool = i
-			d.open, d.index = loom.PartToolCall, d.next
-			d.next++
-			if err := emit(loom.Event{Kind: loom.EventPartStart, Index: d.index, Part: loom.PartToolCall, ID: tc.ID, Name: tc.Function.Name}); err != nil {
-				return err
-			}
-		}
-		if tc.Function.Arguments != "" {
-			if err := emit(loom.Event{Kind: loom.EventArgs, Index: d.index, Text: tc.Function.Arguments}); err != nil {
-				return err
-			}
+		d.calls.add(tc)
+		if err := d.calls.send(&d.next, false, emit); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -157,6 +150,10 @@ func (d *decoder) close(emit func(loom.Event) error) error {
 	if d.open == 0 {
 		return nil
 	}
+	if d.open == loom.PartToolCall {
+		d.open = 0
+		return d.calls.send(&d.next, true, emit)
+	}
 	d.open = 0
 	return emit(loom.Event{Kind: loom.EventPartStop, Index: d.index})
 }
@@ -170,7 +167,7 @@ func (d *decoder) Close(emit func(loom.Event) error) error {
 	}
 	if !d.stopped && d.started {
 		d.stopped = true
-		return emit(loom.Event{Kind: loom.EventStop, Stop: loom.StopEnd})
+		return emit(loom.Event{Kind: loom.EventStop, Stop: decodeFinish("", len(d.calls.list) > 0)})
 	}
 	return nil
 }
@@ -179,7 +176,7 @@ func (d *decoder) Close(emit func(loom.Event) error) error {
 // is sent as reasoning_content deltas. Usage is sent in a last chunk with
 // no choices when opts.IncludeUsage is set.
 func (Chat) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder {
-	e := &encoder{w: w}
+	e := &encoder{w: w, opts: opts}
 	if opts != nil {
 		e.model, e.includeUsage = opts.Model, opts.IncludeUsage
 	}
@@ -188,6 +185,7 @@ func (Chat) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder
 
 type encoder struct {
 	w            io.Writer
+	opts         *loom.Options
 	model        string
 	includeUsage bool
 	id           string
@@ -244,6 +242,9 @@ func (e *encoder) Encode(ev loom.Event) error {
 				e.bases = map[int]int{}
 			}
 			e.bases[ev.Index] = e.length
+		}
+		if ev.Part == loom.PartImage || ev.Part == loom.PartFile {
+			return e.opts.Lose("assistant " + ev.Part.String())
 		}
 		if ev.Part != loom.PartToolCall {
 			return nil

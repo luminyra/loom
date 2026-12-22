@@ -6,6 +6,40 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
+Released as `v0.7.0`.
+
+### Added
+
+- The Anthropic encoder chooses the thinking settings by the model name. Claude 4.6 and later, and Claude models it does not know, get adaptive thinking with `output_config.effort`; earlier ones and other vendors' models keep the token budget. Claude 4.7 and later rejected every request with a reasoning effort before. On models that always think, turning thinking off becomes effort `low` and is reported as `disabled thinking`.
+- `output_config.effort` and `output_config.format` of a Messages request translate to the other dialects. An upstream used to get the effort `medium` whatever the client set. `xhigh` and `max` become `high`, the most that other vendors' models generally take.
+- Audio input translates between Chat Completions and Gemini, and is reported as lost elsewhere.
+- Images a Gemini model generates reach Responses clients as `image_generation_call` items, and `CollectStream`, `Events` and `StreamResponse` keep them. `Event.Media` carries them in a stream.
+- `Options.Loss` is told about content that a request decoder does not know, as `<dialect> unsupported <kind>`, and about generated images and files that the client's dialect cannot carry. They were dropped silently.
+
+### Changed
+
+- A response body that reports a failure under a success status, such as an `error` object instead of choices or a Responses `status` of `failed`, now returns a `*loom.Error` with the usage it reports, from `TranslateResponse`, `DecodeResponse` and `ResponseUsage`. Before, it became an empty, successful answer. Between the same dialect the body is returned with the error.
+- JSON schemas are sent to Anthropic as `output_config.format`. The deprecated `output_format` needs a beta header.
+- An event of a stream may be up to 64 MiB instead of 8 MiB, so that a generated image does not break the stream.
+- `Reasoning.Budget` gives the efforts `xhigh` and `max` the budget of `high`, not the smaller one of `medium`.
+- `anthropic.Block.Citations` has the type `Citations`, a `[]Citation`.
+
+### Fixed
+
+- Anthropic cache writes with a one-hour lifetime stay so when `message_delta` repeats their total. Streams counted them as five-minute writes, which are cheaper.
+- Cache writes that the Responses API reports count as `CacheWrite5m`, not as plain input.
+- Reasoning tokens that xAI reports beside the completion tokens count in `Output`.
+- A Responses stream whose last event holds an item of unknown shape, such as a `tool_search_call`, keeps its usage and no longer ends with a second, failed event. A request with such an item is translated without it instead of rejected.
+- Messages requests with document `citations` settings or `search_result` blocks are translated instead of rejected. A search result becomes text.
+- Chat Completions streams keep parallel tool calls apart when a provider sends them all at one index, interleaves them or repeats their IDs.
+- A turn with tool calls stops with `StopToolUse` also when the provider says `stop`, or when the last event of a Responses stream leaves the output out. The latter's web searches are counted.
+- Gemini tool and response schemas become JSON Schema, with types in lower case, and `thinkingLevel` is read in upper case.
+- Custom tool calls in a Responses history, such as Codex's `apply_patch`, are kept as function calls.
+- An error nested in a Responses `error` event keeps its message and kind.
+- A tool call that the token limit cut no longer reaches Gemini clients as a call without arguments.
+
 ## [0.6.1] - 2026-12-20
 
 Released as `v0.6.1`.

@@ -298,7 +298,8 @@ type ToolChoice struct {
 // views of the same setting; encoders use the one their dialect has and
 // derive it from the other when it is unset.
 type Reasoning struct {
-	// Effort is minimal, low, medium or high.
+	// Effort is minimal, low, medium, high, xhigh or max. Not every model
+	// takes them all.
 	Effort string
 	// BudgetTokens is the token budget for thinking.
 	BudgetTokens int
@@ -313,7 +314,8 @@ var effortBudgets = []struct {
 	budget int
 }{{"minimal", 1024}, {"low", 2048}, {"medium", 8192}, {"high", 24576}}
 
-// Budget returns BudgetTokens, or a budget derived from Effort.
+// Budget returns BudgetTokens, or a budget derived from Effort. The levels
+// above high get the budget of high, which every thinking model takes.
 func (r *Reasoning) Budget() int {
 	if r.BudgetTokens > 0 {
 		return r.BudgetTokens
@@ -322,6 +324,10 @@ func (r *Reasoning) Budget() int {
 		if e.effort == r.Effort {
 			return e.budget
 		}
+	}
+	switch r.Effort {
+	case "xhigh", "max":
+		return effortBudgets[len(effortBudgets)-1].budget
 	}
 	return 8192
 }
@@ -399,7 +405,8 @@ type Response struct {
 	Model string
 	// Created is the creation time in Unix seconds, or zero when unknown.
 	Created int64
-	// Parts is the assistant's output: text, thinking and tool calls.
+	// Parts is the assistant's output: text, thinking, tool calls, web
+	// searches and generated images.
 	Parts        []Part
 	Stop         StopReason
 	StopSequence string

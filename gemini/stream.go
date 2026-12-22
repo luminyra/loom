@@ -109,6 +109,17 @@ func (d *decoder) part(p Part, emit func(loom.Event) error) error {
 			}
 		}
 		return emit(loom.Event{Kind: loom.EventPartStop, Index: i})
+	case p.InlineData != nil || p.FileData != nil:
+		if err := d.closePart(emit); err != nil {
+			return err
+		}
+		lp := partMedia(p)
+		i := d.next
+		d.next++
+		if err := emit(loom.Event{Kind: loom.EventPartStart, Index: i, Part: lp.Kind, Media: lp.Media, Signature: sig}); err != nil {
+			return err
+		}
+		return emit(loom.Event{Kind: loom.EventPartStop, Index: i})
 	case p.Text != nil || !sig.IsZero():
 		empty := p.Text == nil || *p.Text == ""
 		if empty && sig.IsZero() {
@@ -180,7 +191,7 @@ func (d *decoder) Close(func(loom.Event) error) error {
 // the alt=sse form. Function calls are sent whole when their part ends, as
 // Gemini does.
 func (API) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder {
-	e := &encoder{w: w}
+	e := &encoder{w: w, opts: opts}
 	if opts != nil {
 		e.model = opts.Model
 	}
@@ -189,6 +200,7 @@ func (API) NewStreamEncoder(w io.Writer, opts *loom.Options) loom.StreamEncoder 
 
 type encoder struct {
 	w      io.Writer
+	opts   *loom.Options
 	model  string
 	id     string
 	call   *loom.Event
@@ -220,6 +232,10 @@ func (e *encoder) Encode(ev loom.Event) error {
 			e.call, e.sig = &c, loom.Signature{}
 			e.args.Reset()
 		}
+		if gp, ok := mediaPart(ev.Media); ok {
+			gp.ThoughtSignature = ev.Signature.Wrap(name)
+			return e.chunk([]Part{gp}, "", nil)
+		}
 	case loom.EventText:
 		t := ev.Text
 		return e.chunk([]Part{{Text: &t}}, "", nil)
@@ -242,10 +258,10 @@ func (e *encoder) Encode(ev loom.Event) error {
 		c := e.call
 		e.call = nil
 		args := jsontext.Value(e.args.String())
-		if !args.IsValid() || args.Kind() != '{' {
-			args = jsontext.Value("{}")
+		if truncated(args) {
+			return e.opts.Lose(truncatedCall)
 		}
-		return e.chunk([]Part{{FunctionCall: &FunctionCall{ID: c.ID, Name: c.Name, Args: args}, ThoughtSignature: e.sig.Wrap(name)}}, "", nil)
+		return e.chunk([]Part{{FunctionCall: &FunctionCall{ID: c.ID, Name: c.Name, Args: wire.Args(args)}, ThoughtSignature: e.sig.Wrap(name)}}, "", nil)
 	case loom.EventUsage:
 		e.usage = ev.Usage
 	case loom.EventStop:

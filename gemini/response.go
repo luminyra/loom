@@ -1,16 +1,19 @@
 package gemini
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"strings"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 )
 
 // DecodeResponse parses a generateContent response body. Only the first
-// candidate is kept.
+// candidate is kept. A body that reports an error instead fails with that
+// *loom.Error, beside a response with the usage it reports.
 func (API) DecodeResponse(body []byte) (*loom.Response, error) {
 	var w Response
 	if err := json.Unmarshal(body, &w); err != nil {
@@ -18,6 +21,9 @@ func (API) DecodeResponse(body []byte) (*loom.Response, error) {
 	}
 	r := &loom.Response{ID: w.ResponseID, Model: w.ModelVersion, Usage: decodeUsage(w.UsageMetadata)}
 	if len(w.Candidates) == 0 {
+		if w.Error != nil && (w.Error.Message != "" || w.Error.Status != "") {
+			return r, decodeErrorBody(w.Error.Code, w.Error)
+		}
 		r.Stop = loom.StopEnd
 		if w.PromptFeedback != nil && w.PromptFeedback.BlockReason != "" {
 			r.Stop, r.RawStop = loom.StopContentFilter, w.PromptFeedback.BlockReason
@@ -79,8 +85,12 @@ func encodeUsage(u loom.Usage) *UsageMetadata {
 
 // EncodeResponse renders resp as a generateContent response body.
 func (API) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) {
+	parts, err := responseParts(r.Parts, opts)
+	if err != nil {
+		return nil, err
+	}
 	w := Response{
-		Candidates:    []Candidate{{Content: Content{Role: "model", Parts: responseParts(r.Parts)}, FinishReason: encodeFinish(r.Stop)}},
+		Candidates:    []Candidate{{Content: Content{Role: "model", Parts: parts}, FinishReason: encodeFinish(r.Stop)}},
 		UsageMetadata: encodeUsage(r.Usage),
 		ModelVersion:  opts.ModelOr(r.Model),
 		ResponseID:    r.ID,
@@ -88,14 +98,31 @@ func (API) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) 
 	return wire.Marshal(&w)
 }
 
-func responseParts(parts []loom.Part) []Part {
+func responseParts(parts []loom.Part, opts *loom.Options) ([]Part, error) {
 	out := make([]Part, 0, len(parts))
 	for _, p := range parts {
+		if p.Kind == loom.PartToolCall && truncated(p.ToolCall.Args) {
+			if err := opts.Lose(truncatedCall); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if gp, ok := responsePart(p); ok {
 			out = append(out, gp)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// truncatedCall names the loss of a call whose arguments the token limit
+// cut. Gemini sends calls whole: one with other arguments, or none, would
+// run as something the model did not ask for.
+const truncatedCall = "truncated tool call"
+
+// truncated reports arguments that are not a JSON object, as those of a
+// truncated call are not.
+func truncated(args jsontext.Value) bool {
+	return len(args) > 0 && (args.Kind() != '{' || !args.IsValid())
 }
 
 func responsePart(p loom.Part) (Part, bool) {
@@ -109,17 +136,42 @@ func responsePart(p loom.Part) (Part, bool) {
 		return Part{Text: &t, Thought: true, ThoughtSignature: sig}, true
 	case loom.PartToolCall:
 		return Part{FunctionCall: &FunctionCall{ID: p.ToolCall.ID, Name: p.ToolCall.Name, Args: wire.Args(p.ToolCall.Args)}, ThoughtSignature: sig}, true
+	case loom.PartImage, loom.PartFile:
+		if gp, ok := mediaPart(p.Media); ok {
+			gp.ThoughtSignature = sig
+			return gp, true
+		}
 	}
 	return Part{}, false
 }
 
-// ResponseUsage reads the usage of a response body.
+// mediaPart renders an image or a file, unless it has no content.
+func mediaPart(m *loom.Media) (Part, bool) {
+	switch {
+	case m == nil:
+	case m.Data != "":
+		return Part{InlineData: &Blob{MimeType: m.MIMEType, Data: m.Data}}, true
+	case m.URL != "":
+		return Part{FileData: &FileData{MimeType: m.MIMEType, FileURI: m.URL}}, true
+	case m.FileID != "":
+		return Part{FileData: &FileData{MimeType: m.MIMEType, FileURI: m.FileID}}, true
+	}
+	return Part{}, false
+}
+
+// ResponseUsage reads the usage of a response body, and its error as
+// DecodeResponse does.
 func (API) ResponseUsage(body []byte) (loom.Usage, error) {
 	var w struct {
 		UsageMetadata *UsageMetadata `json:"usageMetadata,case:ignore"`
+		Candidates    jsontext.Value `json:"candidates"`
+		Error         *ErrorBody     `json:"error"`
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
+	}
+	if e := w.Error; e != nil && (e.Message != "" || e.Status != "") && jsonx.IsEmpty(w.Candidates) {
+		return decodeUsage(w.UsageMetadata), decodeErrorBody(e.Code, e)
 	}
 	return decodeUsage(w.UsageMetadata), nil
 }

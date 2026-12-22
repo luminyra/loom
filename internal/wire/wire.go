@@ -72,6 +72,9 @@ func ID(prefix string, parts ...string) string {
 	return prefix + strconv.FormatUint(h.Sum64(), 36)
 }
 
+// IsAudio reports an audio media type.
+func IsAudio(mime string) bool { return strings.HasPrefix(strings.ToLower(mime), "audio/") }
+
 // Args returns a JSON arguments object, "{}" when empty.
 func Args(v jsontext.Value) jsontext.Value {
 	if len(v) == 0 {

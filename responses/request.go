@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 )
 
@@ -88,11 +89,13 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 	if w.Input.Items == nil && w.Input.Text != "" {
 		r.Messages = []loom.Message{{Role: loom.RoleUser, Parts: []loom.Part{loom.Text(w.Input.Text)}}}
 	}
+	var lost jsonx.Lost
 	for _, it := range w.Input.Items {
-		if err := decodeItem(r, it); err != nil {
+		if err := decodeItem(r, it, &lost); err != nil {
 			return nil, err
 		}
 	}
+	extra = lost.Into(extra)
 	if len(server) > 0 {
 		if extra == nil {
 			extra = map[string]jsontext.Value{}
@@ -154,10 +157,10 @@ func onlyResults(parts []loom.Part) bool {
 	return true
 }
 
-func decodeItem(r *loom.Request, it Item) error {
+func decodeItem(r *loom.Request, it Item, lost *jsonx.Lost) error {
 	switch it.Type {
 	case "", "message":
-		parts := decodeContent(it.Content)
+		parts := decodeContent(it.Content, lost)
 		switch it.Role {
 		case "system", "developer":
 			r.System = append(r.System, parts...)
@@ -174,7 +177,18 @@ func decodeItem(r *loom.Request, it Item) error {
 			args = *it.Arguments
 		}
 		appendPart(r, loom.RoleAssistant, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: it.CallID, Name: it.Name, Args: wire.ParseArgs(args)}}, always)
-	case "function_call_output":
+	case "custom_tool_call":
+		// A custom tool takes text; a function takes an object, so the text
+		// becomes its one argument.
+		var in struct {
+			Input string `json:"input"`
+		}
+		if it.Input != nil {
+			in.Input = *it.Input
+		}
+		args, _ := wire.Marshal(in)
+		appendPart(r, loom.RoleAssistant, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: it.CallID, Name: it.Name, Args: args}}, always)
+	case "function_call_output", "custom_tool_call_output":
 		res := &loom.ToolResult{CallID: it.CallID}
 		switch it.Output.Kind() {
 		case '"':
@@ -188,13 +202,15 @@ func decodeItem(r *loom.Request, it Item) error {
 			if err := json.Unmarshal(it.Output, &parts); err != nil {
 				return loom.Malformed(err)
 			}
-			res.Content = decodeContent(Content{Parts: parts})
+			res.Content = decodeContent(Content{Parts: parts}, lost)
 		}
 		appendPart(r, loom.RoleUser, loom.Part{Kind: loom.PartToolResult, ToolResult: res}, onlyResults)
 	case "reasoning":
 		appendPart(r, loom.RoleAssistant, decodeReasoning(it), always)
 	case "item_reference":
 		return loom.ErrStateful
+	default:
+		lost.Add(it.Type)
 	}
 	return nil
 }
@@ -233,7 +249,9 @@ func splitSig(v string) (id, enc string) {
 	return "", v
 }
 
-func decodeContent(c Content) []loom.Part {
+// decodeContent reads content, adding to lost the kinds of parts that have no
+// neutral form.
+func decodeContent(c Content, lost *jsonx.Lost) []loom.Part {
 	if c.Parts == nil {
 		if c.Text == "" {
 			return nil
@@ -263,6 +281,8 @@ func decodeContent(c Content) []loom.Part {
 				m.MIMEType, m.Data = "application/pdf", p.FileData
 			}
 			parts = append(parts, loom.Part{Kind: loom.PartFile, Media: m})
+		default:
+			lost.Add(p.Type)
 		}
 	}
 	return parts
@@ -385,6 +405,9 @@ func (API) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 				}
 				continue
 			}
+			if jsonx.IsLost(k) {
+				continue
+			}
 			w.Extra[k] = v
 		}
 	}
@@ -487,6 +510,12 @@ func encodeContent(parts []loom.Part, opts *loom.Options) ([]Part, error) {
 			out = append(out, part)
 		case loom.PartFile:
 			m := p.Media
+			if wire.IsAudio(m.MIMEType) {
+				if err := opts.Lose("audio input"); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			part := Part{Type: "input_file", Filename: m.Filename, FileID: m.FileID}
 			switch {
 			case m.Data != "":

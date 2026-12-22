@@ -275,7 +275,8 @@ func TestReasoning(t *testing.T) {
 	}{
 		{loom.Reasoning{}, 8192, "medium"},
 		{loom.Reasoning{Effort: "minimal"}, 1024, "minimal"},
-		{loom.Reasoning{Effort: "xhigh"}, 8192, "xhigh"},
+		{loom.Reasoning{Effort: "xhigh"}, 24576, "xhigh"},
+		{loom.Reasoning{Effort: "max"}, 24576, "max"},
 		{loom.Reasoning{BudgetTokens: 3000}, 3000, "medium"},
 		{loom.Reasoning{BudgetTokens: 100000}, 100000, "high"},
 	}

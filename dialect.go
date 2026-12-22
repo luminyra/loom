@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/trans/sse"
 )
 
@@ -27,10 +28,13 @@ type Dialect interface {
 	PrepareRequest(body []byte) ([]byte, error)
 
 	// DecodeResponse parses a non-streamed response body.
+	// A body that reports the request's failure under a success status fails
+	// with that *Error, beside a Response with the usage it reports.
 	DecodeResponse(body []byte) (*Response, error)
 	// EncodeResponse renders resp as a response body for this dialect.
 	EncodeResponse(resp *Response, opts *Options) ([]byte, error)
-	// ResponseUsage reads only the usage of a response body.
+	// ResponseUsage reads only the usage of a response body, and the failure
+	// it reports, as DecodeResponse.
 	ResponseUsage(body []byte) (Usage, error)
 
 	// NewStreamDecoder returns a decoder of this dialect's event stream.
@@ -139,7 +143,8 @@ const (
 	EventStart EventKind = iota + 1
 	// EventPartStart opens part Index of kind Part. A tool call has ID and
 	// Name; a redacted thinking part has Signature; a web search part has
-	// its whole Search, and no deltas.
+	// its whole Search, and an image or file part its whole Media, and no
+	// deltas.
 	EventPartStart
 	// EventText appends Text to a text part.
 	EventText
@@ -181,6 +186,8 @@ type Event struct {
 	Err          *Error
 	// Search is the search of a web search part's EventPartStart.
 	Search *Search
+	// Media is the content of an image or file part's EventPartStart.
+	Media *Media
 	// Citation is the citation of an EventCitation.
 	Citation *Citation
 }
@@ -257,13 +264,17 @@ func ParseSignature(name, raw string) Signature {
 }
 
 // LoseExtra reports to o.Loss each member of extra that dialect name drops
-// because it came from another dialect. It is for dialect implementations.
+// because it came from another dialect, and the content of any dialect that
+// its decoder could not keep, as "<dialect> unsupported <kind>". It is for dialect implementations.
 func (o *Options) LoseExtra(name string, extra Extra) error {
-	if o == nil || o.Loss == nil || extra.Dialect == name || len(extra.Members) == 0 {
+	if o == nil || o.Loss == nil || len(extra.Members) == 0 {
 		return nil
 	}
 	keys := make([]string, 0, len(extra.Members))
 	for k := range extra.Members {
+		if extra.Dialect == name && !jsonx.IsLost(k) {
+			continue
+		}
 		if !slices.Contains(o.Passthrough, k) {
 			keys = append(keys, k)
 		}

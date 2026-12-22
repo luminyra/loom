@@ -1,17 +1,21 @@
 package openai
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 )
 
 // DecodeResponse parses a Chat Completions response body. Only the first
-// choice is kept.
+// choice is kept. A body that reports an error instead of an answer, as some
+// providers send with status 200, fails with that *loom.Error, beside a
+// response with what else the body reports, such as its usage.
 func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	var w Completion
 	if err := json.Unmarshal(body, &w); err != nil {
@@ -19,6 +23,9 @@ func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	}
 	r := &loom.Response{ID: w.ID, Model: w.Model, Created: w.Created, Usage: decodeUsage(w.Usage)}
 	if len(w.Choices) == 0 {
+		if jsonx.HasError(w.Error) {
+			return r, DecodeError(0, body)
+		}
 		r.Stop = loom.StopEnd
 		return r, nil
 	}
@@ -27,21 +34,23 @@ func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	if t := m.ReasoningContent + m.Reasoning; t != "" {
 		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartThinking, Text: t})
 	}
-	r.Parts = append(r.Parts, citeParts(decodeContent(m.Content), m.Annotations)...)
+	r.Parts = append(r.Parts, citeParts(decodeContent(m.Content, nil), m.Annotations)...)
 	if m.Refusal != "" {
 		r.Parts = append(r.Parts, loom.Text(m.Refusal))
 	}
 	for _, c := range m.ToolCalls {
 		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: c.ID, Name: c.Function.Name, Args: wire.ParseArgs(c.Function.Arguments)}})
 	}
-	r.Stop, r.RawStop = decodeFinish(ch.FinishReason), ch.FinishReason
+	r.Stop, r.RawStop = decodeFinish(ch.FinishReason, len(m.ToolCalls) > 0), ch.FinishReason
 	if m.Refusal != "" && r.Stop == loom.StopEnd {
 		r.Stop = loom.StopRefusal
 	}
 	return r, nil
 }
 
-func decodeFinish(s string) loom.StopReason {
+// decodeFinish reads a finish_reason. A turn with tool calls ends for them
+// also when the provider says "stop", as OpenAI does for a forced function.
+func decodeFinish(s string, called bool) loom.StopReason {
 	switch s {
 	case "length":
 		return loom.StopMaxTokens
@@ -49,6 +58,9 @@ func decodeFinish(s string) loom.StopReason {
 		return loom.StopToolUse
 	case "content_filter":
 		return loom.StopContentFilter
+	}
+	if called {
+		return loom.StopToolUse
 	}
 	return loom.StopEnd
 }
@@ -77,6 +89,10 @@ func decodeUsage(u *Usage) loom.Usage {
 	}
 	if d := u.CompletionTokensDetails; d != nil {
 		out.Reasoning = d.ReasoningTokens
+		// xAI counts reasoning apart from the completion, though in the total.
+		if sum := u.PromptTokens + u.CompletionTokens; d.ReasoningTokens > 0 && u.TotalTokens == sum+d.ReasoningTokens {
+			out.Output += d.ReasoningTokens
+		}
 	}
 	return out
 }
@@ -112,6 +128,10 @@ func (Chat) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error)
 			m.ReasoningContent += p.Text
 		case loom.PartToolCall:
 			m.ToolCalls = append(m.ToolCalls, ToolCall{ID: p.ToolCall.ID, Type: "function", Function: FunctionCall{Name: p.ToolCall.Name, Arguments: wire.ArgsString(p.ToolCall.Args)}})
+		case loom.PartImage, loom.PartFile:
+			if err := opts.Lose("assistant " + p.Kind.String()); err != nil {
+				return nil, err
+			}
 		}
 	}
 	m.Content.Text = text.String()
@@ -144,13 +164,19 @@ func created(t int64) int64 {
 	return t
 }
 
-// ResponseUsage reads the usage of a response body.
+// ResponseUsage reads the usage of a response body, and its error as
+// DecodeResponse does.
 func (Chat) ResponseUsage(body []byte) (loom.Usage, error) {
 	var w struct {
-		Usage *Usage `json:"usage"`
+		Usage   *Usage         `json:"usage"`
+		Choices jsontext.Value `json:"choices"`
+		Error   jsontext.Value `json:"error"`
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
+	}
+	if jsonx.HasError(w.Error) && jsonx.IsEmpty(w.Choices) {
+		return decodeUsage(w.Usage), DecodeError(0, body)
 	}
 	return decodeUsage(w.Usage), nil
 }
@@ -210,6 +236,11 @@ func decodeErrorBody(status int, body ErrorBody) *loom.Error {
 			e.Kind = loom.ErrorOverloaded
 		case "timeout":
 			e.Kind = loom.ErrorTimeout
+		}
+		// OpenRouter puts the HTTP status in the code.
+		var n int
+		if e.Kind == loom.ErrorServer && json.Unmarshal(body.Code, &n) == nil && n >= 400 {
+			e.Kind = loom.KindOf(n)
 		}
 	}
 	switch e.Type {

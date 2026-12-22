@@ -1,22 +1,30 @@
 package anthropic
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/luminyra/loom"
+	"github.com/luminyra/loom/internal/jsonx"
 	"github.com/luminyra/loom/internal/wire"
 )
 
-// DecodeResponse parses a Messages response body.
-func (Messages) DecodeResponse(body []byte) (*loom.Response, error) {
+// DecodeResponse parses a Messages response body. A body that reports an
+// error instead fails with that *loom.Error.
+func (d Messages) DecodeResponse(body []byte) (*loom.Response, error) {
 	var w Response
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
 	}
-	r := &loom.Response{ID: w.ID, Model: w.Model, Parts: decodeBlocks(w.Content), Usage: decodeUsage(w.Usage)}
+	if len(w.Content) == 0 {
+		if u, err := d.ResponseUsage(body); err != nil {
+			return &loom.Response{ID: w.ID, Model: w.Model, Usage: u}, err
+		}
+	}
+	r := &loom.Response{ID: w.ID, Model: w.Model, Parts: decodeBlocks(w.Content, nil), Usage: decodeUsage(w.Usage)}
 	if r.Usage.WebSearches == 0 {
 		for _, p := range r.Parts {
 			if p.Kind == loom.PartWebSearch {
@@ -102,6 +110,13 @@ func encodeUsage(u loom.Usage) Usage {
 // EncodeResponse renders resp as a Messages response body. Thinking from
 // another dialect gets its signature in an envelope; see [loom.Signature].
 func (Messages) EncodeResponse(r *loom.Response, opts *loom.Options) ([]byte, error) {
+	for _, p := range r.Parts {
+		if p.Kind == loom.PartImage || p.Kind == loom.PartFile {
+			if err := opts.Lose("assistant " + p.Kind.String()); err != nil {
+				return nil, err
+			}
+		}
+	}
 	w := Response{
 		ID:      messageID(r.ID),
 		Type:    "message",
@@ -146,13 +161,19 @@ func messageID(id string) string {
 	return id
 }
 
-// ResponseUsage reads the usage of a response body.
-func (Messages) ResponseUsage(body []byte) (loom.Usage, error) {
+// ResponseUsage reads the usage of a response body, and its error as
+// DecodeResponse does.
+func (d Messages) ResponseUsage(body []byte) (loom.Usage, error) {
 	var w struct {
-		Usage Usage `json:"usage"`
+		Content jsontext.Value `json:"content"`
+		Usage   Usage          `json:"usage"`
+		Error   jsontext.Value `json:"error"`
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
+	}
+	if jsonx.HasError(w.Error) && jsonx.IsEmpty(w.Content) {
+		return decodeUsage(w.Usage), d.DecodeError(0, body)
 	}
 	return decodeUsage(w.Usage), nil
 }

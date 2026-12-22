@@ -4,8 +4,6 @@ import (
 	"encoding/json/jsontext"
 	"io"
 	"strings"
-
-	"github.com/luminyra/trans/sse"
 )
 
 // CollectStream reads a whole event stream of dialect from into the
@@ -29,7 +27,7 @@ func CollectStream(r io.Reader, from Dialect) (*Response, error) {
 		case EventStart:
 			resp.ID, resp.Model, resp.Created = e.ID, e.Model, e.Created
 		case EventPartStart:
-			p := Part{Kind: e.Part, Signature: e.Signature, Search: e.Search}
+			p := Part{Kind: e.Part, Signature: e.Signature, Search: e.Search, Media: e.Media}
 			if e.Part == PartToolCall {
 				p.ToolCall = &ToolCall{ID: e.ID, Name: e.Name}
 			}
@@ -69,7 +67,7 @@ func CollectStream(r io.Reader, from Dialect) (*Response, error) {
 		return nil
 	}
 	dec := from.NewStreamDecoder()
-	reader := sse.NewReader(r)
+	reader := newReader(r)
 	for {
 		e, err := reader.Next()
 		if err == io.EOF {
