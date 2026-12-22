@@ -154,7 +154,7 @@ A Responses request with `previous_response_id`, `conversation` or item referenc
 
 `TranslateResponse` and `TranslateStream` return `Usage` in non-overlapping buckets: `Input` is uncached input, `CacheRead`, `CacheWrite5m` and `CacheWrite1h` are the cached parts, and `Output` includes `Reasoning`. `TotalInput` and `Total` add them up. `TranslateStream` returns the usage seen so far when a stream fails part way.
 
-`CacheWrite5m` also holds the cache writes that OpenAI reports, whatever their lifetime. xAI counts reasoning beside the completion tokens; when the reported total shows that, loom adds it to `Output`.
+`CacheWrite5m` and `CacheWrite1h` stand for a provider's short and long cache lifetime: OpenAI's 30-minute writes count as `CacheWrite5m` and its 12-hour writes as `CacheWrite1h`. xAI counts reasoning beside the completion tokens; when the reported total shows that, loom adds it to `Output`.
 
 ### Trace the answer
 
@@ -250,7 +250,11 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Unsigned thinking | Gemini | Silent; Gemini only accepts its own signed thoughts |
 | Gemini function call signatures | a Chat Completions client | Gemini's skip value is sent instead |
 | Thinking with an unsigned tool loop | Claude 4.5 and earlier | Thinking is turned off: `thinking without signed history` |
-| `temperature`, `top_k` with thinking | Anthropic | `sampling with thinking` |
+| `temperature`, `top_p`, `top_k` | Claude 4.7 and later | `sampling`; silent for a value of 1 |
+| `top_p` beside `temperature` | Claude 4.0 to 4.6 | `top_p with temperature`; silent when either is 1 |
+| `temperature`, `top_k` with thinking | Claude 4.6 and earlier, other vendors' models | `sampling with thinking` |
+| A `tool_choice` that forces a call | Claude Opus and Sonnet 5.5 and later, Fable and Mythos 5.1 and later | `forced tool`; it becomes `auto`, so ask for the tool in the prompt and check that it was called |
+| Thinking with a forced tool | Claude 4.5 and earlier | `thinking with forced tool`; the tool stays forced |
 | `top_k` | OpenAI Chat (`Dialect`), Responses | `top_k` |
 | Stop sequences | Responses | `stop sequences` |
 | JSON mode without a schema | Anthropic | `json mode` |
@@ -267,7 +271,7 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Server and built-in tools other than web search (code execution, file search) | any other dialect | `<dialect> <member>` |
 | Web search domain filters and search cap | OpenAI Chat | `web search domains`, `web search max uses` |
 | Web search options | Gemini | `web search options`; Gemini's grounding metadata is not read |
-| Forced web search with thinking | Anthropic | `forced web search with thinking`; the model chooses whether to search |
+| Forced web search | the Claude models that refuse a forced tool; Anthropic with thinking | `forced web search`, `forced web search with thinking`; the model chooses whether to search |
 | `previous_response_id`, `conversation`, item references | any other dialect | Fails with `ErrStateful` |
 
 ## API at a glance

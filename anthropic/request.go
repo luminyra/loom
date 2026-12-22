@@ -248,7 +248,8 @@ func searchResultText(b Block) loom.Part {
 // messages of one role are merged, tool results move to the front of their
 // message, and max_tokens is set, since Anthropic requires all three.
 // Reasoning is adaptive thinking with an effort on Claude 4.6 and later, and
-// a token budget on earlier models and those of other vendors.
+// a token budget on earlier models and those of other vendors. Sampling
+// settings and a forced tool are left out where the model refuses them.
 func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, error) {
 	w := Request{
 		Model:         opts.ModelOr(r.Model),
@@ -267,6 +268,9 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 		w.Metadata = &Metadata{UserID: r.User}
 	}
 	rules := rulesOf(w.Model)
+	if err := encodeSampling(&w, rules, opts); err != nil {
+		return nil, err
+	}
 	var config OutputConfig
 	if rs := r.Reasoning; rs != nil {
 		if err := encodeReasoning(&w, &config, rs, rules, r.MaxTokens == 0, opts); err != nil {
@@ -302,7 +306,11 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 	if ws := r.WebSearch; ws != nil {
 		w.Tools = append(w.Tools, encodeSearchTool(ws))
 		if tc := r.ToolChoice; ws.Required && (tc == nil || tc.Mode == loom.ToolAuto || tc.Mode == loom.ToolRequired) {
-			if w.Thinking != nil && w.Thinking.Type != "disabled" {
+			if rules.noForce {
+				if err := opts.Lose("forced web search"); err != nil {
+					return nil, err
+				}
+			} else if w.Thinking != nil && w.Thinking.Type != "disabled" {
 				if err := opts.Lose("forced web search with thinking"); err != nil {
 					return nil, err
 				}
@@ -325,6 +333,21 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 				c.Type = "any"
 			case loom.ToolNamed:
 				c.Type, c.Name = "tool", tc.Name
+			}
+		}
+		if c.Type == "any" || c.Type == "tool" {
+			switch {
+			case rules.noForce:
+				if err := opts.Lose("forced tool"); err != nil {
+					return nil, err
+				}
+				c.Type, c.Name = "auto", ""
+			case rules.noForceBudget && w.Thinking != nil && w.Thinking.Type == "enabled":
+				// A forced call skips thinking anyway.
+				if err := opts.Lose("thinking with forced tool"); err != nil {
+					return nil, err
+				}
+				w.Thinking = nil
 			}
 		}
 		if r.ParallelToolCalls != nil && !*r.ParallelToolCalls && c.Type != "none" {
@@ -387,6 +410,33 @@ func (Messages) EncodeRequest(r *loom.Request, opts *loom.Options) ([]byte, erro
 		w.OutputConfig = &config
 	}
 	return wire.Marshal(&w)
+}
+
+// encodeSampling drops the sampling settings that the model of w refuses. The
+// default of 1 is no loss.
+func encodeSampling(w *Request, rules modelRules, opts *loom.Options) error {
+	set := func(v *float64) bool { return v != nil && *v != 1 }
+	switch {
+	case rules.fixedSampling:
+		if set(w.Temperature) || set(w.TopP) || w.TopK != nil {
+			if err := opts.Lose("sampling"); err != nil {
+				return err
+			}
+		}
+		w.Temperature, w.TopP, w.TopK = nil, nil, nil
+	case rules.oneSampling && w.Temperature != nil && w.TopP != nil:
+		if !set(w.Temperature) {
+			w.Temperature = nil
+			return nil
+		}
+		if set(w.TopP) {
+			if err := opts.Lose("top_p with temperature"); err != nil {
+				return err
+			}
+		}
+		w.TopP = nil
+	}
+	return nil
 }
 
 // encodeReasoning sets the thinking of w and the effort of config by the

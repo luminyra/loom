@@ -5,8 +5,10 @@ import (
 	"strings"
 )
 
-// modelRules says how a model takes its thinking settings, after
-// https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration.
+// modelRules says how a model takes its thinking and sampling settings and a
+// forced tool, after
+// https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration
+// and https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools.
 type modelRules struct {
 	// adaptive models take thinking {"type":"adaptive"} with
 	// output_config.effort; the others a token budget.
@@ -17,7 +19,20 @@ type modelRules struct {
 	// effort: the model accepts output_config.effort, and xhigh its level
 	// xhigh.
 	effort, xhigh bool
+	// fixedSampling: the model refuses temperature, top_p and top_k.
+	fixedSampling bool
+	// oneSampling: the model refuses temperature and top_p together.
+	oneSampling bool
+	// noForce: the model refuses a tool_choice that forces a call, and
+	// noForceBudget: it does while it thinks by a token budget.
+	noForce, noForceBudget bool
 }
+
+// AcceptsForcedTool reports whether model takes a tool_choice of type "any"
+// or "tool". The newest Claude models answer one with status 400, and a
+// Claude model with an unknown name counts as one of them. Those that take it
+// still refuse it with thinking {"type":"enabled"}.
+func AcceptsForcedTool(model string) bool { return !rulesOf(model).noForce }
 
 // rulesOf reads the rules from a model name, also one with a cloud
 // platform's prefix and suffix, such as
@@ -34,17 +49,21 @@ func rulesOf(model string) modelRules {
 	version := major*100 + minor
 	switch {
 	case version == 0:
-		return modelRules{adaptive: true, effort: true, xhigh: !strings.HasPrefix(name, "mythos-preview")}
+		preview := strings.HasPrefix(name, "mythos-preview")
+		return modelRules{adaptive: true, effort: true, xhigh: !preview, fixedSampling: true, noForce: !preview}
 	case version < 406:
-		return modelRules{disable: true, effort: version == 405 && strings.Contains(name, "opus")}
+		return modelRules{disable: true, effort: version == 405 && strings.Contains(name, "opus"), oneSampling: version >= 400, noForceBudget: true}
 	}
-	r := modelRules{adaptive: true, effort: true, xhigh: version > 406}
+	r := modelRules{adaptive: true, effort: true, xhigh: version > 406, fixedSampling: version > 406, oneSampling: true}
 	switch {
 	case strings.Contains(name, "fable"), strings.Contains(name, "mythos"):
+		r.noForce = version > 500
 	case strings.Contains(name, "haiku"):
 		r.disable = version == 505
+		r.noForce = version > 505
 	default:
 		r.disable = version <= 500
+		r.noForce = version > 500
 	}
 	return r
 }

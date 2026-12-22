@@ -269,6 +269,14 @@ type InputDetails struct {
 	// CacheWriteTokens are the tokens written to the cache, which
 	// CachedTokens excludes.
 	CacheWriteTokens int64 `json:"cache_write_tokens,omitzero"`
+	// CacheWriteDetails breaks CacheWriteTokens down by cache lifetime.
+	CacheWriteDetails *CacheWriteDetails `json:"cache_write_tokens_details,omitzero"`
+}
+
+// CacheWriteDetails breaks down the tokens written to the cache.
+type CacheWriteDetails struct {
+	TTL30m int64 `json:"ttl_30m_tokens"`
+	TTL12h int64 `json:"ttl_12h_tokens"`
 }
 
 // OutputDetails breaks down output tokens.

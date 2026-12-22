@@ -426,7 +426,9 @@ type Usage struct {
 	// CacheRead is the input read from a prompt cache.
 	CacheRead int64
 	// CacheWrite5m and CacheWrite1h are the input written to a prompt cache
-	// with a five-minute and a one-hour lifetime.
+	// with the provider's short and long lifetime, which cost differently:
+	// five minutes and one hour at Anthropic, 30 minutes and 12 hours at
+	// OpenAI.
 	CacheWrite5m int64
 	CacheWrite1h int64
 	// Output is the generated output, including reasoning.

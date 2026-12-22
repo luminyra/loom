@@ -6,6 +6,19 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-22
+
+Released as `v0.7.1`.
+
+### Added
+
+- `anthropic.AcceptsForcedTool` tells whether a model takes a `tool_choice` that forces a call.
+
+### Fixed
+
+- Requests translated to Claude no longer carry settings that the model answers with status 400. `temperature`, `top_p` and `top_k` are left out for Claude 4.7 and later, and a forced `tool_choice` becomes `auto` for Opus and Sonnet 5.5 and later and Fable and Mythos 5.1 and later. Claude 4.0 to 4.6 get `temperature` without `top_p`, and Claude 4.5 and earlier do not think when a tool is forced. `Options.Loss` is told, as `sampling`, `forced tool`, `forced web search`, `top_p with temperature` and `thinking with forced tool`.
+- OpenAI's 12-hour cache writes count as `CacheWrite1h` instead of `CacheWrite5m`, so that they can be charged their own rate, twice that of 30-minute writes.
+
 ## [0.7.0] - 2026-12-22
 
 Released as `v0.7.0`.

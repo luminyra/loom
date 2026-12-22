@@ -104,10 +104,15 @@ func decodeUsage(u *Usage) loom.Usage {
 		return loom.Usage{}
 	}
 	d := u.InputTokensDetails
+	var long int64
+	if w := d.CacheWriteDetails; w != nil {
+		long = min(max(0, w.TTL12h), d.CacheWriteTokens)
+	}
 	return loom.Usage{
 		Input:        max(0, u.InputTokens-d.CachedTokens-d.CacheWriteTokens),
 		CacheRead:    d.CachedTokens,
-		CacheWrite5m: d.CacheWriteTokens,
+		CacheWrite5m: d.CacheWriteTokens - long,
+		CacheWrite1h: long,
 		Output:       u.OutputTokens,
 		Reasoning:    u.OutputTokensDetails.ReasoningTokens,
 	}

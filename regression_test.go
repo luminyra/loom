@@ -189,7 +189,7 @@ func TestAnthropicThinkingByModel(t *testing.T) {
 		if always := c.effort == "none" && c.want != off; always != slices.Contains(lost, "disabled thinking") {
 			t.Errorf("%s %s lost %q", c.model, c.effort, lost)
 		}
-		if strings.Contains(out, `"temperature"`) != (c.want == off) {
+		if strings.Contains(out, `"temperature"`) != (c.model == "claude-haiku-4-5" && c.want == off) {
 			t.Errorf("%s %s: temperature in %s", c.model, c.effort, out)
 		}
 	}
@@ -218,6 +218,77 @@ func TestAnthropicThinkingByModel(t *testing.T) {
 	r := &loom.Request{Model: "claude-opus-5-6", Reasoning: &loom.Reasoning{Disabled: true}}
 	if _, err := loom.EncodeRequest(r, anthropic.Dialect, loom.Options{Loss: loom.Strict}); !errors.Is(err, loom.ErrLossy) {
 		t.Errorf("strict disabled thinking: %v", err)
+	}
+}
+
+// Settings that a Claude model answers with status 400 are left out and
+// reported; the others go through.
+func TestAnthropicRefusedSettings(t *testing.T) {
+	const (
+		tools = `,"tools":[{"type":"function","function":{"name":"f"}}],"parallel_tool_calls":false`
+		named = tools + `,"tool_choice":{"type":"function","function":{"name":"f"}}`
+		auto  = `"tool_choice":{"type":"auto","disable_parallel_tool_use":true}`
+		tool  = `"tool_choice":{"type":"tool","name":"f","disable_parallel_tool_use":true}`
+	)
+	for _, c := range []struct{ model, members, want, not, lost string }{
+		{"claude-opus-5-6", `,"temperature":0.2,"top_p":0.9`, "", `"t`, "sampling"},
+		{"claude-opus-4-7", `,"top_p":0.9`, "", `"top_p"`, "sampling"},
+		{"us.anthropic.claude-haiku-5-5", `,"temperature":0`, "", `"temperature"`, "sampling"},
+		{"claude-sonnet-5", `,"temperature":1,"top_p":1`, "", `"t`, ""},
+		{"claude-sonnet-4-6", `,"temperature":0.2,"top_p":0.9`, `"temperature":0.2`, `"top_p"`, "top_p with temperature"},
+		{"claude-haiku-4-5", `,"temperature":1,"top_p":0.9`, `"top_p":0.9`, `"temperature"`, ""},
+		{"claude-3-7-sonnet-20250219", `,"temperature":0.2,"top_p":0.9`, `"temperature":0.2,"top_p":0.9`, "x-", ""},
+		{"glm-5", `,"temperature":0.2,"top_p":0.9`, `"temperature":0.2,"top_p":0.9`, "x-", ""},
+		{"claude-opus-5-5", named, auto, `"name":"f","dis`, "forced tool"},
+		{"claude-sonnet-5-6", tools + `,"tool_choice":"required"`, auto, `"any"`, "forced tool"},
+		{"claude-fable-5-1", named, auto, `"type":"tool"`, "forced tool"},
+		{"claude-newthing-7", named, auto, `"type":"tool"`, "forced tool"},
+		{"claude-opus-5-6", tools + `,"tool_choice":"none"`, `"tool_choice":{"type":"none"}`, "x-", ""},
+		{"claude-fable-5", named, tool, "x-", ""},
+		{"claude-opus-5", named + `,"reasoning_effort":"high"`, tool, "x-", ""},
+		{"claude-haiku-5-5", named, tool, "x-", ""},
+		{"claude-haiku-4-5", named + `,"reasoning_effort":"high"`, tool, `"thinking"`, "thinking with forced tool"},
+		{"glm-5", named + `,"reasoning_effort":"high"`, tool, "x-", ""},
+	} {
+		body := `{"model":"` + c.model + `","max_tokens":32768,"messages":[{"role":"user","content":"x"}]` + c.members + `}`
+		out, lost := request(t, body, openai.Dialect, anthropic.Dialect)
+		contains(t, out, c.want)
+		if c.not == `"t` {
+			lacks(t, out, `"temperature"`)
+			lacks(t, out, `"top_p"`)
+		} else {
+			lacks(t, out, c.not)
+		}
+		if got := strings.Join(lost, ","); got != c.lost {
+			t.Errorf("%s%s lost %q, want %q", c.model, c.members, got, c.lost)
+		}
+		if c.lost != "" {
+			r, err := openai.Dialect.DecodeRequest([]byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loom.EncodeRequest(r, anthropic.Dialect, loom.Options{Loss: loom.Strict}); !errors.Is(err, loom.ErrLossy) {
+				t.Errorf("%s%s strict: %v", c.model, c.members, err)
+			}
+		}
+	}
+	out, lost := request(t, `{"model":"claude-opus-5-6","input":"x","tools":[{"type":"web_search"}],"tool_choice":{"type":"web_search"}}`, responses.Dialect, anthropic.Dialect)
+	lacks(t, out, `"tool_choice"`)
+	if !slices.Equal(lost, []string{"forced web search"}) {
+		t.Errorf("search lost %q", lost)
+	}
+	for model, want := range map[string]bool{"claude-opus-5-6": false, "claude-opus-5": true, "claude-mythos-preview": true, "claude-haiku-6": false, "glm-5": true} {
+		if anthropic.AcceptsForcedTool(model) != want {
+			t.Errorf("AcceptsForcedTool(%q) = %v", model, !want)
+		}
+	}
+}
+
+// OpenAI's 12-hour cache writes cost twice its 30-minute ones.
+func TestResponsesCacheWriteLifetimes(t *testing.T) {
+	u, err := responses.Dialect.ResponseUsage([]byte(`{"status":"completed","output":[],"usage":{"input_tokens":12000,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000,"cache_write_tokens_details":{"ttl_30m_tokens":3000,"ttl_12h_tokens":4000}},"output_tokens":5}}`))
+	if want := (loom.Usage{Input: 1000, CacheRead: 4000, CacheWrite5m: 3000, CacheWrite1h: 4000, Output: 5}); err != nil || u != want {
+		t.Errorf("usage %+v, %v", u, err)
 	}
 }
 
