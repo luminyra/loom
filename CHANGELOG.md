@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-29
+
+Released as `v0.7.2`.
+
+### Dependencies
+
+- [`loom`](https://github.com/luminyra/loom/compare/v0.7.1...v0.7.2) updates its Go module dependencies, including `trans/sse v0.3.1`.
+
 ## [0.7.1] - 2026-12-22
 
 Released as `v0.7.1`.
