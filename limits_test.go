@@ -66,34 +66,46 @@ func TestNestedRequestMemory(t *testing.T) {
 
 // The time to read a request grows with its size, not with its square.
 func TestManyCallsTakeLinearTime(t *testing.T) {
-	const n = 200_000
-	var calls, tools, contents, answers, searches strings.Builder
-	for i := range n {
-		sep := ","
-		if i == 0 {
-			sep = ""
+	bodies := func(n int) map[string]string {
+		var calls, tools, contents, answers, searches strings.Builder
+		for i := range n {
+			sep := ","
+			if i == 0 {
+				sep = ""
+			}
+			fmt.Fprintf(&calls, `%s{"id":"%d"}`, sep, i)
+			fmt.Fprintf(&tools, `,{"role":"tool","tool_call_id":"%d","content":"r"}`, n-1-i)
+			fmt.Fprintf(&searches, `%s{"type":"web_search_tool_result","tool_use_id":"%d","content":[]}`, sep, i)
+			fmt.Fprintf(&contents, `%s{"functionCall":{"id":"%d","name":"f"}}`, sep, i)
+			fmt.Fprintf(&answers, `%s{"functionResponse":{"id":"%d","name":"f","response":{}}}`, sep, n-1-i)
 		}
-		fmt.Fprintf(&calls, `%s{"id":"%d"}`, sep, i)
-		fmt.Fprintf(&tools, `,{"role":"tool","tool_call_id":"%d","content":"r"}`, n-1-i)
-		fmt.Fprintf(&searches, `%s{"type":"web_search_tool_result","tool_use_id":"%d","content":[]}`, sep, i)
-		fmt.Fprintf(&contents, `%s{"functionCall":{"id":"%d","name":"f"}}`, sep, i)
-		fmt.Fprintf(&answers, `%s{"functionResponse":{"id":"%d","name":"f","response":{}}}`, sep, n-1-i)
+		return map[string]string{
+			"calls":    `{"messages":[{"role":"assistant","tool_calls":[` + calls.String() + `]}` + tools.String() + `]}`,
+			"searches": `{"messages":[{"role":"user","content":[` + searches.String() + `]}]}`,
+			"gemini":   `{"contents":[{"role":"model","parts":[` + contents.String() + `]},{"role":"user","parts":[` + answers.String() + `]}]}`,
+		}
 	}
-	for name, c := range map[string]struct {
-		from, to loom.Dialect
-		body     string
-	}{
-		"calls":    {openai.Dialect, anthropic.Dialect, `{"messages":[{"role":"assistant","tool_calls":[` + calls.String() + `]}` + tools.String() + `]}`},
-		"searches": {anthropic.Dialect, openai.Dialect, `{"messages":[{"role":"user","content":[` + searches.String() + `]}]}`},
-		"gemini":   {gemini.Dialect, openai.Dialect, `{"contents":[{"role":"model","parts":[` + contents.String() + `]},{"role":"user","parts":[` + answers.String() + `]}]}`},
+	small, large := bodies(5_000), bodies(40_000)
+	for name, c := range map[string]struct{ from, to loom.Dialect }{
+		"calls":    {openai.Dialect, anthropic.Dialect},
+		"searches": {anthropic.Dialect, openai.Dialect},
+		"gemini":   {gemini.Dialect, openai.Dialect},
 	} {
 		t.Run(name, func(t *testing.T) {
-			start := time.Now()
-			if _, err := loom.TranslateRequest([]byte(c.body), c.from, c.to, loom.Options{Model: "m"}); err != nil {
-				t.Fatal(err)
+			// The fastest of a few runs, as others may use the machine.
+			fastest := func(body string) time.Duration {
+				best := time.Hour
+				for range 3 {
+					start := time.Now()
+					if _, err := loom.TranslateRequest([]byte(body), c.from, c.to, loom.Options{Model: "m"}); err != nil {
+						t.Fatal(err)
+					}
+					best = min(best, time.Since(start))
+				}
+				return best
 			}
-			if d := time.Since(start); d > 8*time.Second {
-				t.Errorf("took %v", d)
+			if a, b := fastest(small[name]), fastest(large[name]); b > 24*a {
+				t.Errorf("eight times the calls take %v, not %v", b, a)
 			}
 		})
 	}
