@@ -156,6 +156,10 @@ A Responses request with `previous_response_id`, `conversation` or item referenc
 
 `CacheWrite5m` and `CacheWrite1h` stand for a provider's short and long cache lifetime: OpenAI's 30-minute writes count as `CacheWrite5m` and its 12-hour writes as `CacheWrite1h`. xAI counts reasoning beside the completion tokens; when the reported total shows that, loom adds it to `Output`.
 
+`WebSearches` counts the searches billed. `OtherCalls` counts what a provider bills or runs beside the answer's tokens, such as image generation, code containers, file searches and other models' turns, which the token counts leave out. `ServiceTier` is the tier or speed the provider says it served. `Response.Unseen`, and a stream decoder's `UnseenCounter`, count the bytes of output that the neutral form has no place for: choices beyond the first and the input of custom tools.
+
+Requests nested deeper than 200 levels are malformed.
+
 ### Trace the answer
 
 Set `Options.Summary` to learn who answered: the upstream's response `ID`, the `Model` it reports (often a dated snapshot, and never the alias that `Options.Model` puts in the client's body), why it stopped as a normalized `Stop` and as the provider's own `RawStop`, and the `Usage`. A stream fills it as events arrive, so it is complete when `TranslateStream` returns, and holds what was seen when the stream fails part way. These map onto OpenTelemetry's `gen_ai.response.id`, `gen_ai.response.model` and `gen_ai.response.finish_reasons`:
@@ -183,7 +187,7 @@ The providers' built-in web search translates between dialects. `Request.WebSear
 | OpenAI Chat | `web_search_options` with `search_context_size` and `user_location` | none | `message.annotations` (`url_citation`), also in stream deltas |
 | Gemini | a `google_search` tool | not read | not read |
 
-A response's searches are `PartWebSearch` parts, each a `Search` with its `ID`, `Query`, `Sources` (`URL`, `Title`, `Snippet`, `PageAge`) and the provider's `Error` when it failed; a stream sends one whole in its `EventPartStart`. A text part's `Citations` bind it to sources: `Start` and `End` count Unicode code points from the start of the part, and `End` zero binds no span. Streams carry them as `EventCitation`. `Usage.WebSearches` counts the searches the provider bills, also on passthrough: Anthropic's `server_tool_use.web_search_requests`, else its searches, and the `web_search_call` items of a Responses answer.
+A response's searches are `PartWebSearch` parts, each a `Search` with its `ID`, `Query`, `Sources` (`URL`, `Title`, `Snippet`, `PageAge`) and the provider's `Error` when it failed; a stream sends one whole in its `EventPartStart`. A text part's `Citations` bind it to sources: `Start` and `End` count Unicode code points from the start of the part, and `End` zero binds no span. Streams carry them as `EventCitation`. `Usage.WebSearches` counts the searches the provider bills, also on passthrough: Anthropic's `server_tool_use.web_search_requests`, else its searches, the `web_search_call` items of a Responses answer, Gemini's grounding, and what Chat vendors report, at least one for an answer with sources.
 
 `Events` turns a complete `Response` into the events of a stream, and `StreamResponse` writes them in a dialect, for a gateway that answers a streaming client from a response it assembled itself. `CollectStream` does the reverse: it reads a whole stream of a dialect into its `Response`, searches and citations included, failing with the stream's `*Error` or `ErrTruncated`.
 
