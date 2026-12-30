@@ -1,9 +1,6 @@
 package loom
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
 // InterruptedResult is the text of the result PairToolCalls gives a tool
 // call that the conversation left unanswered.
@@ -22,7 +19,7 @@ const InterruptedResult = "The tool call was interrupted and returned no result.
 //
 // [TranslateRequest] applies it to every translated request.
 func PairToolCalls(msgs []Message) []Message {
-	p := pairer{out: make([]Message, 0, len(msgs)), answered: map[string]bool{}}
+	p := pairer{out: make([]Message, 0, len(msgs)), index: map[string]int{}, answered: map[string]bool{}}
 	for _, m := range msgs {
 		if m.Role == RoleAssistant {
 			if onlyThinking(m.Parts) {
@@ -31,7 +28,11 @@ func PairToolCalls(msgs []Message) []Message {
 			p.close(false)
 			p.out = append(p.out, m)
 			for _, part := range m.Parts {
-				if part.Kind == PartToolCall && part.ToolCall.ID != "" && !slices.Contains(p.calls, part.ToolCall.ID) {
+				if part.Kind != PartToolCall || part.ToolCall.ID == "" {
+					continue
+				}
+				if _, dup := p.index[part.ToolCall.ID]; !dup {
+					p.index[part.ToolCall.ID] = len(p.calls)
 					p.calls = append(p.calls, part.ToolCall.ID)
 					p.names = append(p.names, part.ToolCall.Name)
 				}
@@ -49,7 +50,8 @@ func PairToolCalls(msgs []Message) []Message {
 
 type pairer struct {
 	out      []Message
-	calls    []string // IDs of the open exchange's calls, in order
+	calls    []string       // IDs of the open exchange's calls, in order
+	index    map[string]int // where calls has an ID
 	names    []string
 	results  map[string]Part
 	rest     []Part
@@ -64,7 +66,7 @@ func (p *pairer) user(parts []Part) {
 			continue
 		}
 		id := part.ToolResult.CallID
-		if i := slices.Index(p.calls, id); i >= 0 && id != "" {
+		if i, ok := p.index[id]; ok {
 			if _, dup := p.results[id]; !dup {
 				if part.ToolResult.Name == "" {
 					r := *part.ToolResult
@@ -115,6 +117,7 @@ func (p *pairer) close(final bool) {
 		p.out = append(p.out, Message{Role: RoleUser, Parts: parts})
 	}
 	p.calls, p.names, p.results, p.rest = nil, nil, nil, nil
+	p.index = map[string]int{}
 }
 
 func onlyThinking(parts []Part) bool {

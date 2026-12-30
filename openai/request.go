@@ -13,6 +13,9 @@ import (
 
 // DecodeRequest parses a Chat Completions request body.
 func (Chat) DecodeRequest(body []byte) (*loom.Request, error) {
+	if err := jsonx.CheckDepth(body); err != nil {
+		return nil, loom.Malformed(err)
+	}
 	var w Request
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
@@ -88,7 +91,7 @@ func (Chat) DecodeRequest(body []byte) (*loom.Request, error) {
 			r.Messages = append(r.Messages, loom.Message{Role: loom.RoleAssistant, Parts: parts})
 		case "tool":
 			part := loom.Part{Kind: loom.PartToolResult, ToolResult: &loom.ToolResult{CallID: m.ToolCallID, Content: decodeContent(m.Content, &lost)}}
-			if n := len(r.Messages); n > 0 && r.Messages[n-1].Role == loom.RoleUser && onlyResults(r.Messages[n-1].Parts) {
+			if n := len(r.Messages); n > 0 && holdsResults(r.Messages[n-1]) {
 				r.Messages[n-1].Parts = append(r.Messages[n-1].Parts, part)
 			} else {
 				r.Messages = append(r.Messages, loom.Message{Role: loom.RoleUser, Parts: []loom.Part{part}})
@@ -103,13 +106,10 @@ func (Chat) DecodeRequest(body []byte) (*loom.Request, error) {
 	return r, nil
 }
 
-func onlyResults(parts []loom.Part) bool {
-	for _, p := range parts {
-		if p.Kind != loom.PartToolResult {
-			return false
-		}
-	}
-	return len(parts) > 0
+// holdsResults reports a message made of the results of tools, which hold
+// nothing else: the first part tells.
+func holdsResults(m loom.Message) bool {
+	return m.Role == loom.RoleUser && len(m.Parts) > 0 && m.Parts[0].Kind == loom.PartToolResult
 }
 
 func decodeStop(v jsontext.Value) ([]string, error) {

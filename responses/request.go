@@ -18,6 +18,9 @@ const serverToolsKey = " server tools"
 // DecodeRequest parses a Responses request body. A request that continues a
 // stored response or conversation fails with [loom.ErrStateful].
 func (API) DecodeRequest(body []byte) (*loom.Request, error) {
+	if err := jsonx.CheckDepth(body); err != nil {
+		return nil, loom.Malformed(err)
+	}
 	var w Request
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
@@ -148,13 +151,10 @@ func appendPart(r *loom.Request, role loom.Role, p loom.Part, merge func([]loom.
 
 func always([]loom.Part) bool { return true }
 
+// onlyResults reports the parts of a message made of the results of tools,
+// which hold nothing else: the first tells.
 func onlyResults(parts []loom.Part) bool {
-	for _, p := range parts {
-		if p.Kind != loom.PartToolResult {
-			return false
-		}
-	}
-	return true
+	return len(parts) == 0 || parts[0].Kind == loom.PartToolResult
 }
 
 func decodeItem(r *loom.Request, it Item, lost *jsonx.Lost) error {

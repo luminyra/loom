@@ -14,6 +14,9 @@ import (
 
 // DecodeRequest parses a Messages request body.
 func (Messages) DecodeRequest(body []byte) (*loom.Request, error) {
+	if err := jsonx.CheckDepth(body); err != nil {
+		return nil, loom.Malformed(err)
+	}
 	var w Request
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
@@ -157,6 +160,7 @@ func encodeCache(c *loom.Cache) *CacheControl {
 // neutral form.
 func decodeBlocks(blocks []Block, lost *jsonx.Lost) []loom.Part {
 	parts := make([]loom.Part, 0, len(blocks))
+	searches := map[string]int{} // where parts has a web search, by ID
 	for _, b := range blocks {
 		var p loom.Part
 		switch b.Type {
@@ -188,7 +192,7 @@ func decodeBlocks(blocks []Block, lost *jsonx.Lost) []loom.Part {
 			}
 			p = loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: b.ID, Name: b.Name, Args: b.Input}}
 		case searchResult:
-			if i := slices.IndexFunc(parts, func(q loom.Part) bool { return q.Kind == loom.PartWebSearch && q.Search.ID == b.ToolUseID }); i >= 0 {
+			if i, ok := searches[b.ToolUseID]; ok {
 				fillSearch(parts[i].Search, b.Content)
 				continue
 			}
@@ -223,6 +227,11 @@ func decodeBlocks(blocks []Block, lost *jsonx.Lost) []loom.Part {
 			continue
 		}
 		p.Cache = decodeCache(b.CacheControl)
+		if p.Kind == loom.PartWebSearch {
+			if _, ok := searches[p.Search.ID]; !ok {
+				searches[p.Search.ID] = len(parts)
+			}
+		}
 		parts = append(parts, p)
 	}
 	return parts
@@ -490,15 +499,17 @@ func encodeReasoning(w *Request, config *OutputConfig, rs *loom.Reasoning, rules
 
 // resultsFirst moves tool results ahead of the other blocks, keeping order.
 func resultsFirst(blocks []Block) {
+	var rest []Block
 	n := 0
-	for i := range blocks {
-		if blocks[i].Type == "tool_result" {
-			b := blocks[i]
-			copy(blocks[n+1:i+1], blocks[n:i])
+	for _, b := range blocks {
+		if b.Type == "tool_result" {
 			blocks[n] = b
 			n++
+		} else {
+			rest = append(rest, b)
 		}
 	}
+	copy(blocks[n:], rest)
 }
 
 func encodeParts(parts []loom.Part, opts *loom.Options) ([]Block, error) {

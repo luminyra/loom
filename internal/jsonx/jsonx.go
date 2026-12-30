@@ -41,6 +41,35 @@ func Member(body []byte, name string) (start, end int, ok bool, err error) {
 	return 0, 0, false, nil
 }
 
+// MaxDepth is how deep the objects and arrays of a request may nest. JSON
+// schemas and tool arguments, the deepest that clients send, stay far below.
+const MaxDepth = 200
+
+// ErrDepth reports a document that nests deeper than MaxDepth.
+var ErrDepth = errors.New("the body nests deeper than 200 levels")
+
+// CheckDepth fails for a document that nests deeper than MaxDepth. It does
+// not otherwise check that body is JSON.
+func CheckDepth(body []byte) error {
+	depth, quoted := 0, false
+	for i := 0; i < len(body); i++ {
+		switch c := body[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{', c == '[':
+			if depth++; depth > MaxDepth {
+				return ErrDepth
+			}
+		case c == '}', c == ']':
+			depth--
+		}
+	}
+	return nil
+}
+
 // Open reads the opening brace of an object.
 func Open(d *jsontext.Decoder) error {
 	tok, err := d.ReadToken()

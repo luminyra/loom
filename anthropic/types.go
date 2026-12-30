@@ -84,19 +84,24 @@ func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 }
 
 // UnmarshalJSON reads a string or an array of blocks.
-func (c *Content) UnmarshalJSON(b []byte) error {
+func (c *Content) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, c) }
+
+// UnmarshalJSONFrom is UnmarshalJSON in one pass, however deep the results
+// of tools nest: json prefers it.
+func (c *Content) UnmarshalJSONFrom(d *jsontext.Decoder) error {
 	*c = Content{}
-	switch jsontext.Value(b).Kind() {
+	switch d.PeekKind() {
 	case 'n':
-		return nil
+		return d.SkipValue()
 	case '"':
-		return json.Unmarshal(b, &c.Text)
+		return json.UnmarshalDecode(d, &c.Text)
 	case '{':
-		c.Object = jsontext.Value(b).Clone()
-		return nil
+		v, err := d.ReadValue()
+		c.Object = v.Clone()
+		return err
 	}
 	c.Blocks = []Block{}
-	return json.Unmarshal(b, &c.Blocks)
+	return json.UnmarshalDecode(d, &c.Blocks)
 }
 
 // Block is a content block. Type selects the members that apply.

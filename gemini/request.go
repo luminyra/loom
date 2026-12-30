@@ -28,6 +28,9 @@ const (
 // from there. Calls without an id get a stable synthetic one, and results
 // without an id answer the earliest unanswered call of the same name.
 func (API) DecodeRequest(body []byte) (*loom.Request, error) {
+	if err := jsonx.CheckDepth(body); err != nil {
+		return nil, loom.Malformed(err)
+	}
 	var w Request
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
@@ -108,7 +111,7 @@ func (API) DecodeRequest(body []byte) (*loom.Request, error) {
 			r.ToolChoice = &loom.ToolChoice{Mode: loom.ToolAuto}
 		}
 	}
-	calls := map[string][]string{} // name to unanswered call IDs
+	calls := map[string]*unanswered{} // by function name
 	for i, c := range w.Contents {
 		role := loom.RoleUser
 		if c.Role == "model" {
@@ -137,7 +140,7 @@ func callID(scope string, i, j int, name string) string {
 
 // decodeParts converts the parts of content i, naming calls without an ID
 // within scope. calls tracks call IDs by name for results that have no ID.
-func decodeParts(parts []Part, scope string, i int, calls map[string][]string) []loom.Part {
+func decodeParts(parts []Part, scope string, i int, calls map[string]*unanswered) []loom.Part {
 	out := make([]loom.Part, 0, len(parts))
 	n := 0 // function calls so far
 	for _, p := range parts {
@@ -151,18 +154,19 @@ func decodeParts(parts []Part, scope string, i int, calls map[string][]string) [
 			}
 			n++
 			if calls != nil {
-				calls[fc.Name] = append(calls[fc.Name], id)
+				if calls[fc.Name] == nil {
+					calls[fc.Name] = &unanswered{open: map[string]int{}}
+				}
+				calls[fc.Name].add(id)
 			}
 			lp = loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: id, Name: fc.Name, Args: fc.Args}}
 		case p.FunctionResponse != nil:
 			fr := p.FunctionResponse
 			id := fr.ID
-			if q := calls[fr.Name]; id == "" && len(q) > 0 {
-				id, calls[fr.Name] = q[0], q[1:]
-			} else if id != "" && calls != nil {
-				if k := indexOf(q, id); k >= 0 {
-					calls[fr.Name] = append(q[:k:k], q[k+1:]...)
-				}
+			if q := calls[fr.Name]; q != nil && id == "" {
+				id = q.next()
+			} else if q != nil {
+				q.answer(id)
 			}
 			lp = loom.Part{Kind: loom.PartToolResult, ToolResult: decodeResult(id, fr)}
 		case p.InlineData != nil, p.FileData != nil:
@@ -186,13 +190,36 @@ func decodeParts(parts []Part, scope string, i int, calls map[string][]string) [
 	return out
 }
 
-func indexOf(s []string, v string) int {
-	for i, x := range s {
-		if x == v {
-			return i
+// unanswered are the calls of one function that have no result yet.
+type unanswered struct {
+	ids []string // in order, with some that were answered by ID
+	// open counts the unanswered calls of an ID.
+	open map[string]int
+}
+
+func (u *unanswered) add(id string) {
+	u.ids = append(u.ids, id)
+	u.open[id]++
+}
+
+// answer takes the call of an ID, if it is unanswered.
+func (u *unanswered) answer(id string) {
+	if u.open[id] > 0 {
+		u.open[id]--
+	}
+}
+
+// next takes the earliest unanswered call, or returns "".
+func (u *unanswered) next() string {
+	for len(u.ids) > 0 {
+		id := u.ids[0]
+		u.ids = u.ids[1:]
+		if u.open[id] > 0 {
+			u.open[id]--
+			return id
 		}
 	}
-	return -1
+	return ""
 }
 
 // partMedia reads the inline data or the file of a part that has one.

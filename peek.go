@@ -16,7 +16,8 @@ type Info struct {
 	// Stream is the stream member. Gemini selects streaming by URL instead.
 	Stream bool
 	// MaxTokens is the output limit from max_tokens, max_completion_tokens,
-	// max_output_tokens or generationConfig.maxOutputTokens.
+	// max_output_tokens or generationConfig.maxOutputTokens, the largest
+	// when a body sets several.
 	MaxTokens int
 	// IncludeUsage is stream_options.include_usage of an OpenAI Chat request.
 	IncludeUsage bool
@@ -27,9 +28,13 @@ type Info struct {
 }
 
 // Peek reads the members of a request body that routing needs, without
-// decoding the rest. It works with every dialect's request.
+// decoding the rest. It works with every dialect's request. A body whose
+// objects and arrays nest deeper than 200 levels is malformed.
 func Peek(body []byte) (Info, error) {
 	var info Info
+	if err := jsonx.CheckDepth(body); err != nil {
+		return info, Malformed(err)
+	}
 	d := jsontext.NewDecoder(bytes.NewReader(body))
 	if err := jsonx.Open(d); err != nil {
 		return info, Malformed(err)
@@ -49,7 +54,7 @@ func Peek(body []byte) (Info, error) {
 		case "stream":
 			err = scalar(d, func(t jsontext.Token) { info.Stream = t.Kind() == 't' })
 		case "max_tokens", "max_completion_tokens", "max_output_tokens":
-			err = scalar(d, func(t jsontext.Token) { info.MaxTokens = intToken(t) })
+			err = scalar(d, func(t jsontext.Token) { info.MaxTokens = max(info.MaxTokens, intToken(t)) })
 		case "previous_response_id", "conversation":
 			info.Stateful = info.Stateful || d.PeekKind() != 'n'
 			err = d.SkipValue()
@@ -62,7 +67,7 @@ func Peek(body []byte) (Info, error) {
 		case "generationConfig", "generation_config":
 			err = members(d, func(name string, t jsontext.Token) {
 				if name == "maxOutputTokens" || name == "max_output_tokens" {
-					info.MaxTokens = intToken(t)
+					info.MaxTokens = max(info.MaxTokens, intToken(t))
 				}
 			})
 		default:
