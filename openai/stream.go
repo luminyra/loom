@@ -25,10 +25,19 @@ type decoder struct {
 	stopped bool
 	done    bool
 	usage   loom.Usage
+	unseen  int
+	tier    string
+	// searches counts the calls of Kimi's builtin; cited tells that the
+	// answer names web pages.
+	searches int64
+	cited    bool
 	// text is the index of the latest text part, which started base code
 	// points into the content; length counts the content so far.
 	text, base, length int
 }
+
+// Unseen implements loom.UnseenCounter.
+func (d *decoder) Unseen() int { return d.unseen }
 
 func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	data := bytes.TrimSpace(e.Data)
@@ -55,7 +64,13 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		}
 	}
 	for _, ch := range c.Choices {
+		d.unseen += unseenCalls(ch.Delta.ToolCalls, ch.Index != 0)
 		if ch.Index != 0 {
+			dl := ch.Delta
+			d.unseen += len(dl.Refusal) + len(dl.ReasoningContent) + len(dl.Reasoning)
+			if dl.Content != nil {
+				d.unseen += len(*dl.Content)
+			}
 			continue
 		}
 		if err := d.delta(ch.Delta, emit); err != nil {
@@ -71,11 +86,33 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			}
 		}
 	}
+	searched := d.countSearches(c)
+	d.tier = cmp.Or(c.ServiceTier, d.tier)
 	if c.Usage != nil {
-		d.usage = decodeUsage(c.Usage)
+		d.usage = decodeUsage(c.Usage, d.tier)
+	}
+	if c.Usage != nil || searched {
+		d.usage.WebSearches = max(d.usage.WebSearches, d.searches)
+		if d.cited {
+			d.usage.WebSearches = max(d.usage.WebSearches, 1)
+		}
 		return emit(loom.Event{Kind: loom.EventUsage, Usage: d.usage})
 	}
 	return nil
+}
+
+// countSearches counts the web searches a chunk shows, as the function of the
+// same name does for a whole answer, and reports whether there are more.
+func (d *decoder) countSearches(c Chunk) bool {
+	n := int64(0)
+	cited := c.Sources.any()
+	for _, ch := range c.Choices {
+		n += builtinSearches(ch.Delta.ToolCalls)
+		cited = cited || citesWeb(ch.Delta.Annotations)
+	}
+	more := n > 0 || cited && !d.cited
+	d.searches, d.cited = d.searches+n, d.cited || cited
+	return more
 }
 
 func (d *decoder) delta(delta Delta, emit func(loom.Event) error) error {

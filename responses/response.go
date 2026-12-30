@@ -42,7 +42,7 @@ func (API) DecodeResponse(body []byte) (*loom.Response, error) {
 }
 
 func decodeResponse(w *Response) *loom.Response {
-	r := &loom.Response{ID: w.ID, Model: w.Model, Created: w.CreatedAt, Usage: decodeUsage(w.Usage)}
+	r := &loom.Response{ID: w.ID, Model: w.Model, Created: w.CreatedAt, Usage: decodeUsage(w.Usage, w.ServiceTier)}
 	refusal := false
 	for _, it := range w.Output {
 		switch it.Type {
@@ -60,6 +60,10 @@ func decodeResponse(w *Response) *loom.Response {
 			}
 		case "reasoning":
 			r.Parts = append(r.Parts, decodeReasoning(it))
+		case "custom_tool_call":
+			if it.Input != nil {
+				r.Unseen += len(*it.Input)
+			}
 		case "web_search_call":
 			r.Parts = append(r.Parts, loom.Part{Kind: loom.PartWebSearch, Search: decodeSearch(it)})
 		case "function_call":
@@ -70,7 +74,9 @@ func decodeResponse(w *Response) *loom.Response {
 			r.Parts = append(r.Parts, loom.Part{Kind: loom.PartToolCall, ToolCall: &loom.ToolCall{ID: it.CallID, Name: it.Name, Args: wire.ParseArgs(args)}})
 		}
 	}
-	r.Usage.WebSearches = countSearches(w.Output)
+	for _, it := range w.Output {
+		countCall(&r.Usage, it.Type)
+	}
 	r.Stop = decodeStop(w.Status, w.IncompleteDetails, r.Parts, refusal)
 	r.RawStop = w.Status
 	if d := w.IncompleteDetails; w.Status == "incomplete" && d != nil && d.Reason != "" {
@@ -99,7 +105,8 @@ func decodeStop(status string, d *IncompleteDetails, parts []loom.Part, refusal 
 	return loom.StopEnd
 }
 
-func decodeUsage(u *Usage) loom.Usage {
+// decodeUsage reads the usage of an answer that names its service tier.
+func decodeUsage(u *Usage, tier string) loom.Usage {
 	if u == nil {
 		return loom.Usage{}
 	}
@@ -115,6 +122,7 @@ func decodeUsage(u *Usage) loom.Usage {
 		CacheWrite1h: long,
 		Output:       u.OutputTokens,
 		Reasoning:    u.OutputTokensDetails.ReasoningTokens,
+		ServiceTier:  tier,
 	}
 }
 
@@ -269,15 +277,16 @@ func usageOf(body []byte) (loom.Usage, error) {
 		Output []struct {
 			Type string `json:"type"`
 		} `json:"output"`
+		Tier jsontext.Value `json:"service_tier"`
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
 	}
-	u := decodeUsage(w.Usage)
+	var tier string
+	_ = json.Unmarshal(w.Tier, &tier)
+	u := decodeUsage(w.Usage, tier)
 	for _, it := range w.Output {
-		if it.Type == "web_search_call" {
-			u.WebSearches++
-		}
+		countCall(&u, it.Type)
 	}
 	hasError := jsonx.HasError(w.Error)
 	switch {

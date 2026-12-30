@@ -30,6 +30,8 @@ func (API) DecodeResponse(body []byte) (*loom.Response, error) {
 		}
 		return r, nil
 	}
+	countGrounding(&r.Usage, w.Candidates)
+	r.Unseen = unseen(w.Candidates)
 	c := w.Candidates[0]
 	r.Parts = decodeParts(c.Content.Parts, w.ResponseID, 0, nil)
 	r.Stop, r.RawStop = decodeFinish(c.FinishReason, r.Parts), c.FinishReason
@@ -70,7 +72,50 @@ func decodeUsage(u *UsageMetadata) loom.Usage {
 		CacheRead: u.CachedContentTokenCount,
 		Output:    u.CandidatesTokenCount + u.ThoughtsTokenCount,
 		Reasoning: u.ThoughtsTokenCount,
+
+		ServiceTier: u.ServiceTier,
 	}
+}
+
+// countGrounding counts the queries of grounding with Google Search, or one
+// for sources without a query, and grounding with Google Maps.
+func countGrounding(u *loom.Usage, candidates []Candidate) {
+	for _, c := range candidates {
+		if c.Grounding == nil {
+			continue
+		}
+		web, maps := int64(len(c.Grounding.WebSearchQueries)), int64(0)
+		for _, s := range c.Grounding.GroundingChunks {
+			if len(s.Web) > 0 {
+				web = max(web, 1)
+			}
+			if len(s.Maps) > 0 {
+				maps = 1
+			}
+		}
+		u.WebSearches += web
+		u.OtherCalls += maps
+	}
+}
+
+// unseen counts the output of the candidates after the first, which are left
+// out.
+func unseen(candidates []Candidate) int {
+	n := 0
+	for i, c := range candidates {
+		if i == 0 {
+			continue
+		}
+		for _, p := range c.Content.Parts {
+			if p.Text != nil {
+				n += len(*p.Text)
+			}
+			if p.FunctionCall != nil {
+				n += len(p.FunctionCall.Args)
+			}
+		}
+	}
+	return n
 }
 
 func encodeUsage(u loom.Usage) *UsageMetadata {
@@ -170,10 +215,15 @@ func (API) ResponseUsage(body []byte) (loom.Usage, error) {
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
 	}
+	u := decodeUsage(w.UsageMetadata)
 	if e := w.Error; e != nil && (e.Message != "" || e.Status != "") && jsonx.IsEmpty(w.Candidates) {
-		return decodeUsage(w.UsageMetadata), decodeErrorBody(e.Code, e)
+		return u, decodeErrorBody(e.Code, e)
 	}
-	return decodeUsage(w.UsageMetadata), nil
+	var grounded []Candidate
+	if json.Unmarshal(w.Candidates, &grounded) == nil {
+		countGrounding(&u, grounded)
+	}
+	return u, nil
 }
 
 var statuses = map[loom.ErrorKind]string{

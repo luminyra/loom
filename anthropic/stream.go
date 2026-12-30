@@ -34,11 +34,17 @@ type decoder struct {
 	texts    map[int]int
 	cites    map[int][]loom.Citation
 	searches int64
-	usage    loom.Usage
-	stop     loom.StopReason
-	seq      string
-	raw      string
+	unseen   int
+	// usage is that of the message, runs its iterations.
+	usage loom.Usage
+	runs  []Iteration
+	stop  loom.StopReason
+	seq   string
+	raw   string
 }
+
+// Unseen implements loom.UnseenCounter.
+func (d *decoder) Unseen() int { return d.unseen }
 
 func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	if len(e.Data) == 0 {
@@ -55,11 +61,11 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		if m == nil {
 			m = &Response{}
 		}
-		d.usage = decodeUsage(m.Usage)
+		d.usage, d.runs = messageUsage(m.Usage), m.Usage.Iterations
 		if err := emit(loom.Event{Kind: loom.EventStart, ID: m.ID, Model: m.Model}); err != nil {
 			return err
 		}
-		return emit(loom.Event{Kind: loom.EventUsage, Usage: d.usage})
+		return emit(loom.Event{Kind: loom.EventUsage, Usage: withIterations(d.usage, d.runs)})
 	case "content_block_start":
 		b := ev.ContentBlock
 		if b == nil {
@@ -116,10 +122,18 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		if u := d.uses[ev.Index]; u != nil && ev.Delta != nil {
 			if dl := ev.Delta; dl.PartialJSON != nil {
 				u.input.WriteString(*dl.PartialJSON)
+				d.unseen += len(*dl.PartialJSON)
 			}
 			return nil
 		}
-		if d.skip[ev.Index] || ev.Delta == nil {
+		if ev.Delta == nil {
+			return nil
+		}
+		if d.skip[ev.Index] {
+			d.unseen += len(ev.Delta.Text)
+			if ev.Delta.PartialJSON != nil {
+				d.unseen += len(*ev.Delta.PartialJSON)
+			}
 			return nil
 		}
 		dl := ev.Delta
@@ -169,10 +183,13 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			d.raw = *dl.StopReason
 		}
 		if u := ev.Usage; u != nil {
-			next := decodeUsage(*u)
+			next := messageUsage(*u)
 			d.usage.Output = next.Output
 			if next.WebSearches > 0 {
 				d.usage.WebSearches = next.WebSearches
+			}
+			if u.ServerToolUse != nil {
+				d.usage.OtherCalls = next.OtherCalls
 			}
 			if next.Input > 0 {
 				d.usage.Input = next.Input
@@ -180,8 +197,14 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			if next.CacheRead > 0 {
 				d.usage.CacheRead = next.CacheRead
 			}
+			if next.ServiceTier != "" {
+				d.usage.ServiceTier = next.ServiceTier
+			}
+			if u.Iterations != nil {
+				d.runs = u.Iterations
+			}
 			d.cacheWrites(u, next)
-			return emit(loom.Event{Kind: loom.EventUsage, Usage: d.usage})
+			return emit(loom.Event{Kind: loom.EventUsage, Usage: withIterations(d.usage, d.runs)})
 		}
 	case "message_stop":
 		return d.finish(emit)
@@ -268,7 +291,7 @@ func (d *decoder) finish(emit func(loom.Event) error) error {
 	}
 	if d.usage.WebSearches == 0 && d.searches > 0 {
 		d.usage.WebSearches = d.searches
-		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: d.usage}); err != nil {
+		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: withIterations(d.usage, d.runs)}); err != nil {
 			return err
 		}
 	}

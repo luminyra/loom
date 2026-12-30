@@ -29,7 +29,23 @@ type decoder struct {
 	// What the items of the stream were, for a last event whose response
 	// leaves its output out.
 	called, refused bool
-	searches        int64
+	counted         loom.Usage
+	// unseen counts output without an event; sent are the items whose input
+	// came in deltas.
+	unseen int
+	sent   map[int]bool
+}
+
+// Unseen implements loom.UnseenCounter.
+func (d *decoder) Unseen() int { return d.unseen }
+
+// skip counts a delta that has no event.
+func (d *decoder) skip(ev StreamEvent) {
+	d.unseen += len(ev.Delta)
+	if d.sent == nil {
+		d.sent = map[int]bool{}
+	}
+	d.sent[ev.OutputIndex] = true
 }
 
 func key(kind string, output, content int) string {
@@ -139,6 +155,7 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		k := key("f", ev.OutputIndex, 0)
 		i, ok := d.parts[k]
 		if !ok || ev.Delta == "" {
+			d.skip(ev)
 			return nil
 		}
 		d.args[i] = true
@@ -148,7 +165,12 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		if it == nil {
 			return nil
 		}
+		countCall(&d.counted, it.Type)
 		switch it.Type {
+		case "custom_tool_call":
+			if it.Input != nil && !d.sent[ev.OutputIndex] {
+				d.unseen += len(*it.Input)
+			}
 		case "reasoning":
 			k := key("r", ev.OutputIndex, 0)
 			if it.EncryptedContent == "" {
@@ -195,7 +217,6 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 				}
 			}
 		case "web_search_call":
-			d.searches++
 			i := d.next
 			d.next++
 			if err := emit(loom.Event{Kind: loom.EventPartStart, Index: i, Part: loom.PartWebSearch, Search: decodeSearch(*it)}); err != nil {
@@ -212,7 +233,8 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		}
 		d.stopped = true
 		r := decodeResponse(ev.Response)
-		r.Usage.WebSearches = max(r.Usage.WebSearches, d.searches)
+		r.Usage.WebSearches = max(r.Usage.WebSearches, d.counted.WebSearches)
+		r.Usage.OtherCalls = max(r.Usage.OtherCalls, d.counted.OtherCalls)
 		if r.Stop == loom.StopEnd && d.called {
 			r.Stop = loom.StopToolUse
 		} else if r.Stop == loom.StopEnd && d.refused {
@@ -228,8 +250,8 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			msg, code = ev.Response.Error.Message, ev.Response.Error.Code
 		}
 		if ev.Response != nil && ev.Response.Usage != nil {
-			u := decodeUsage(ev.Response.Usage)
-			u.WebSearches = d.searches
+			u := decodeUsage(ev.Response.Usage, ev.Response.ServiceTier)
+			u.WebSearches, u.OtherCalls = d.counted.WebSearches, d.counted.OtherCalls
 			if err := emit(loom.Event{Kind: loom.EventUsage, Usage: u}); err != nil {
 				return err
 			}
@@ -243,6 +265,10 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			return emit(loom.Event{Kind: loom.EventError, Err: decodeError(e.Data)})
 		}
 		return emit(loom.Event{Kind: loom.EventError, Err: &loom.Error{Kind: errorKind(ev.Code), Message: ev.Message, Type: ev.Code}})
+	default:
+		if strings.HasSuffix(ev.Type, ".delta") {
+			d.skip(ev)
+		}
 	}
 	return nil
 }
@@ -258,6 +284,7 @@ func lastEvent(data []byte) (StreamEvent, bool) {
 			Status            string             `json:"status"`
 			Usage             *Usage             `json:"usage"`
 			IncompleteDetails *IncompleteDetails `json:"incomplete_details"`
+			ServiceTier       string             `json:"service_tier"`
 		} `json:"response"`
 	}
 	if json.Unmarshal(data, &ev) != nil || ev.Response == nil {
@@ -269,7 +296,7 @@ func lastEvent(data []byte) (StreamEvent, bool) {
 		return StreamEvent{}, false
 	}
 	r := ev.Response
-	return StreamEvent{Type: ev.Type, Response: &Response{ID: r.ID, Model: r.Model, Status: r.Status, Usage: r.Usage, IncompleteDetails: r.IncompleteDetails}}, true
+	return StreamEvent{Type: ev.Type, Response: &Response{ID: r.ID, Model: r.Model, Status: r.Status, Usage: r.Usage, IncompleteDetails: r.IncompleteDetails, ServiceTier: r.ServiceTier}}, true
 }
 
 // cite emits the url_citation annotations of an open text part that its

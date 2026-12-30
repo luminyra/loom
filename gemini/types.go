@@ -124,6 +124,20 @@ type Candidate struct {
 	Content      Content `json:"content"`
 	FinishReason string  `json:"finishReason,omitzero,case:ignore"`
 	Index        int     `json:"index"`
+	// Grounding is what the search and other grounding tools found.
+	Grounding *Grounding `json:"groundingMetadata,omitzero,case:ignore"`
+}
+
+// Grounding tells the searches of a grounded turn.
+type Grounding struct {
+	WebSearchQueries []string         `json:"webSearchQueries,omitzero,case:ignore"`
+	GroundingChunks  []GroundingChunk `json:"groundingChunks,omitzero,case:ignore"`
+}
+
+// GroundingChunk is a source: a web page or a place on Google Maps.
+type GroundingChunk struct {
+	Web  jsontext.Value `json:"web,omitzero"`
+	Maps jsontext.Value `json:"maps,omitzero"`
 }
 
 // PromptFeedback reports a blocked prompt.
@@ -140,6 +154,8 @@ type UsageMetadata struct {
 	ThoughtsTokenCount      int64 `json:"thoughtsTokenCount,omitzero,case:ignore"`
 	ToolUsePromptTokenCount int64 `json:"toolUsePromptTokenCount,omitzero,case:ignore"`
 	TotalTokenCount         int64 `json:"totalTokenCount,case:ignore"`
+	// ServiceTier is the tier that served the request.
+	ServiceTier string `json:"serviceTier,omitzero,case:ignore"`
 }
 
 // ErrorResponse is an error response body.

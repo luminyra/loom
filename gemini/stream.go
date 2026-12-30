@@ -29,7 +29,12 @@ type decoder struct {
 	raw      string
 	id       string
 	finished bool
+	grounded loom.Usage // its searches and other calls
+	unseen   int
 }
+
+// Unseen implements loom.UnseenCounter.
+func (d *decoder) Unseen() int { return d.unseen }
 
 func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 	data := bytes.TrimSpace(e.Data)
@@ -51,6 +56,11 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 			return err
 		}
 	}
+	var g loom.Usage
+	countGrounding(&g, w.Candidates)
+	d.grounded.WebSearches = max(d.grounded.WebSearches, g.WebSearches)
+	d.grounded.OtherCalls = max(d.grounded.OtherCalls, g.OtherCalls)
+	d.unseen += unseen(w.Candidates)
 	if len(w.Candidates) > 0 {
 		c := w.Candidates[0]
 		for _, p := range c.Content.Parts {
@@ -65,7 +75,9 @@ func (d *decoder) Decode(e sse.Event, emit func(loom.Event) error) error {
 		d.finish, d.raw = "SAFETY", w.PromptFeedback.BlockReason
 	}
 	if w.UsageMetadata != nil {
-		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: decodeUsage(w.UsageMetadata)}); err != nil {
+		u := decodeUsage(w.UsageMetadata)
+		u.WebSearches, u.OtherCalls = d.grounded.WebSearches, d.grounded.OtherCalls
+		if err := emit(loom.Event{Kind: loom.EventUsage, Usage: u}); err != nil {
 			return err
 		}
 	}

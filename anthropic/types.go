@@ -259,11 +259,29 @@ type Usage struct {
 	CacheCreation            *CacheCreation `json:"cache_creation,omitzero"`
 	OutputTokens             int64          `json:"output_tokens"`
 	ServerToolUse            *ServerToolUse `json:"server_tool_use,omitzero"`
+	// Speed is fast when the request ran in fast mode, else standard.
+	Speed string `json:"speed,omitzero"`
+	// Iterations are the model runs that made up the response, when there
+	// can be several. The counts above are those of its message runs alone.
+	Iterations []Iteration `json:"iterations,omitzero"`
+}
+
+// Iteration is one model run of a response: message, compaction, or that of
+// another model, such as advisor_message.
+type Iteration struct {
+	Type                     string         `json:"type"`
+	InputTokens              int64          `json:"input_tokens"`
+	CacheCreationInputTokens int64          `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64          `json:"cache_read_input_tokens"`
+	CacheCreation            *CacheCreation `json:"cache_creation,omitzero"`
+	OutputTokens             int64          `json:"output_tokens"`
 }
 
 // ServerToolUse counts the server tool calls of a response.
 type ServerToolUse struct {
-	WebSearchRequests int64 `json:"web_search_requests"`
+	WebSearchRequests     int64 `json:"web_search_requests"`
+	WebFetchRequests      int64 `json:"web_fetch_requests,omitzero"`
+	CodeExecutionRequests int64 `json:"code_execution_requests,omitzero"`
 }
 
 // CacheCreation splits cache writes by lifetime.

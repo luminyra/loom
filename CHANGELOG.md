@@ -6,6 +6,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Usage.OtherCalls` counts what a provider bills beside tokens and web searches: hosted tools of the Responses API such as image generation, code interpreter and file search, Google Maps grounding, and runs of another model such as Anthropic's advisor. `Usage.ServiceTier` names the tier that served the request, with `fast` for Anthropic's fast mode.
+- `Usage.WebSearches` counts the searches of Gemini's grounding, of Kimi's `$web_search`, and of Chat Completions providers that report a count, list sources or cite web pages.
+- `Response.Unseen` and `UnseenCounter`, which the stream decoders implement, count output that has no neutral form: further choices, the input of custom tools and the code of hosted ones. It lets a gateway estimate an answer that broke off.
+
+### Changed
+
+- A request whose objects and arrays nest deeper than 200 levels is malformed, for `Peek` and every `DecodeRequest`.
+- `Peek` reports the largest output limit of a body that sets several, not the last.
+- The tokens of Anthropic compactions count in the usage of their response.
+
+### Fixed
+
+- Decoding a request and `PairToolCalls` take time and memory in proportion to its size, also with many tool calls and results, nested tool results and nested Gemini schemas.
+
 ## [0.7.2] - 2026-12-29
 
 Released as `v0.7.2`.

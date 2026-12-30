@@ -202,6 +202,15 @@ type StreamDecoder interface {
 	Close(emit func(Event) error) error
 }
 
+// UnseenCounter is implemented by the stream decoders of the sub-packages.
+// Some output has no [Event], because the neutral form cannot express it:
+// further choices, the input of custom tools and the code of hosted ones. A
+// gateway that estimates what a broken stream used counts it as well.
+type UnseenCounter interface {
+	// Unseen returns the bytes of such output decoded so far.
+	Unseen() int
+}
+
 // StreamEncoder writes [Event] values as a dialect's server-sent events.
 type StreamEncoder interface {
 	// Encode writes the frames for one event.

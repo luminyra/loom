@@ -57,6 +57,7 @@ func TestRoundTrip(t *testing.T) {
 
 func normResp(r *loom.Response) *loom.Response {
 	c := *r
+	c.Usage.ServiceTier = "" // the upstream's, not a client's
 	c.Parts = norm(&loom.Request{Messages: []loom.Message{{Parts: r.Parts}}}).Messages[0].Parts
 	return &c
 }

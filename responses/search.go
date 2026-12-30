@@ -135,13 +135,14 @@ func encodeCitations(cs []loom.Citation) []jsontext.Value {
 	return out
 }
 
-// countSearches counts the web_search_call items of an output.
-func countSearches(items []Item) int64 {
-	var n int64
-	for _, it := range items {
-		if it.Type == "web_search_call" {
-			n++
-		}
+// countCall counts an output item that providers bill per call. The items
+// of functions, custom tools, remote MCP servers and tools that the client
+// runs cost no more than their tokens.
+func countCall(u *loom.Usage, item string) {
+	switch item {
+	case "web_search_call":
+		u.WebSearches++
+	case "image_generation_call", "code_interpreter_call", "file_search_call", "x_search_call", "collections_search_call":
+		u.OtherCalls++
 	}
-	return n
 }

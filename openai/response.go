@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,8 @@ func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	if err := json.Unmarshal(body, &w); err != nil {
 		return nil, loom.Malformed(err)
 	}
-	r := &loom.Response{ID: w.ID, Model: w.Model, Created: w.Created, Usage: decodeUsage(w.Usage)}
+	r := &loom.Response{ID: w.ID, Model: w.Model, Created: w.Created, Usage: decodeUsage(w.Usage, w.ServiceTier)}
+	r.Usage.WebSearches = max(r.Usage.WebSearches, countSearches(w.Sources, w.Choices))
 	if len(w.Choices) == 0 {
 		if jsonx.HasError(w.Error) {
 			return r, DecodeError(0, body)
@@ -31,6 +33,16 @@ func (Chat) DecodeResponse(body []byte) (*loom.Response, error) {
 	}
 	ch := w.Choices[0]
 	m := ch.Message
+	for i, c := range w.Choices {
+		m := c.Message
+		if i > 0 {
+			r.Unseen += len(m.Refusal) + len(m.ReasoningContent) + len(m.Reasoning) + len(m.Content.Text)
+			for _, p := range m.Content.Parts {
+				r.Unseen += len(p.Text) + len(p.Refusal)
+			}
+		}
+		r.Unseen += unseenCalls(m.ToolCalls, i > 0)
+	}
 	if t := m.ReasoningContent + m.Reasoning; t != "" {
 		r.Parts = append(r.Parts, loom.Part{Kind: loom.PartThinking, Text: t})
 	}
@@ -77,11 +89,65 @@ func encodeFinish(s loom.StopReason) string {
 	return "stop"
 }
 
-func decodeUsage(u *Usage) loom.Usage {
+// unseenCalls counts the output in tool calls that no part or event carries:
+// the input of custom tools and, for a choice that is left out, all of it.
+func unseenCalls(calls []ToolCall, all bool) int {
+	n := 0
+	for _, c := range calls {
+		if c.Custom != nil {
+			n += len(c.Custom.Input)
+		}
+		if all {
+			n += len(c.Function.Arguments)
+		}
+	}
+	return n
+}
+
+// builtinSearch is the function through which Kimi searches the web, and
+// which it bills for each call.
+const builtinSearch = "$web_search"
+
+// countSearches counts the web searches an answer shows: the calls of Kimi's
+// builtin, or one when it lists or cites what was found, since the providers
+// that do so do not count.
+func countSearches(s Sources, choices []Choice) int64 {
+	var n int64
+	cited := s.any()
+	for _, c := range choices {
+		n += builtinSearches(c.Message.ToolCalls)
+		cited = cited || citesWeb(c.Message.Annotations)
+	}
+	if n == 0 && cited {
+		return 1
+	}
+	return n
+}
+
+func builtinSearches(calls []ToolCall) int64 {
+	var n int64
+	for _, c := range calls {
+		if c.Function.Name == builtinSearch {
+			n++
+		}
+	}
+	return n
+}
+
+func citesWeb(as []Annotation) bool {
+	return slices.ContainsFunc(as, func(a Annotation) bool { return a.Type == "url_citation" })
+}
+
+// decodeUsage reads the usage of an answer that names its service tier.
+func decodeUsage(u *Usage, tier string) loom.Usage {
 	if u == nil {
 		return loom.Usage{}
 	}
-	out := loom.Usage{Input: u.PromptTokens, Output: u.CompletionTokens}
+	out := loom.Usage{Input: u.PromptTokens, Output: u.CompletionTokens, ServiceTier: tier}
+	if p := u.Plugins; p != nil {
+		out.WebSearches = max(0, p.Search.Count)
+	}
+	out.WebSearches = max(out.WebSearches, u.NumSearchQueries)
 	if d := u.PromptTokensDetails; d != nil {
 		out.CacheRead = d.CachedTokens
 		out.CacheWrite5m = d.CacheWriteTokens
@@ -171,14 +237,22 @@ func (Chat) ResponseUsage(body []byte) (loom.Usage, error) {
 		Usage   *Usage         `json:"usage"`
 		Choices jsontext.Value `json:"choices"`
 		Error   jsontext.Value `json:"error"`
+		Tier    jsontext.Value `json:"service_tier"`
+		Sources
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		return loom.Usage{}, loom.Malformed(err)
 	}
+	var tier string
+	_ = json.Unmarshal(w.Tier, &tier)
 	if jsonx.HasError(w.Error) && jsonx.IsEmpty(w.Choices) {
-		return decodeUsage(w.Usage), DecodeError(0, body)
+		return decodeUsage(w.Usage, tier), DecodeError(0, body)
 	}
-	return decodeUsage(w.Usage), nil
+	u := decodeUsage(w.Usage, tier)
+	var choices []Choice
+	_ = json.Unmarshal(w.Choices, &choices)
+	u.WebSearches = max(u.WebSearches, countSearches(w.Sources, choices))
+	return u, nil
 }
 
 var errorTypes = map[loom.ErrorKind]string{

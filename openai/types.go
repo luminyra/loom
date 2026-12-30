@@ -3,6 +3,8 @@ package openai
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+
+	"github.com/luminyra/loom/internal/jsonx"
 )
 
 // Request is a Chat Completions request body.
@@ -145,6 +147,14 @@ type ToolCall struct {
 	ID       string       `json:"id,omitzero"`
 	Type     string       `json:"type,omitzero"`
 	Function FunctionCall `json:"function"`
+	// Custom is the call of a custom tool.
+	Custom *CustomCall `json:"custom,omitzero"`
+}
+
+// CustomCall names a custom tool and its input, which is plain text.
+type CustomCall struct {
+	Name  string `json:"name,omitzero"`
+	Input string `json:"input,omitzero"`
 }
 
 // FunctionCall names a function and its arguments as a JSON string.
@@ -181,6 +191,24 @@ type JSONSchema struct {
 	Strict      *bool          `json:"strict,omitzero"`
 }
 
+// Sources is what providers list beside the choices when they searched the
+// web, each under a name of its own.
+type Sources struct {
+	SearchResults jsontext.Value `json:"search_results,omitzero"`
+	WebSearch     jsontext.Value `json:"web_search,omitzero"`
+	Citations     jsontext.Value `json:"citations,omitzero"`
+}
+
+// any reports whether a source is listed.
+func (s Sources) any() bool {
+	for _, v := range []jsontext.Value{s.SearchResults, s.WebSearch, s.Citations} {
+		if v.Kind() == '[' && !jsonx.IsEmpty(v) {
+			return true
+		}
+	}
+	return false
+}
+
 // Completion is a non-streamed response body.
 type Completion struct {
 	ID                string   `json:"id"`
@@ -190,8 +218,10 @@ type Completion struct {
 	Choices           []Choice `json:"choices"`
 	Usage             *Usage   `json:"usage,omitzero"`
 	SystemFingerprint string   `json:"system_fingerprint,omitzero"`
+	ServiceTier       string   `json:"service_tier,omitzero"`
 	// Error is what some providers send instead of choices, with status 200.
 	Error jsontext.Value `json:"error,omitzero"`
+	Sources
 }
 
 // Choice is one generated message.
@@ -208,6 +238,17 @@ type Usage struct {
 	TotalTokens             int64          `json:"total_tokens"`
 	PromptTokensDetails     *PromptDetails `json:"prompt_tokens_details,omitzero"`
 	CompletionTokensDetails *OutputDetails `json:"completion_tokens_details,omitzero"`
+	// Plugins counts the web searches that DashScope ran.
+	Plugins *PluginUsage `json:"plugins,omitzero"`
+	// NumSearchQueries counts the web searches that Perplexity ran.
+	NumSearchQueries int64 `json:"num_search_queries,omitzero"`
+}
+
+// PluginUsage counts the calls of a provider's plugins.
+type PluginUsage struct {
+	Search struct {
+		Count int64 `json:"count"`
+	} `json:"search"`
 }
 
 // PromptDetails breaks down prompt tokens.
@@ -231,6 +272,9 @@ type Chunk struct {
 	Choices []ChunkChoice `json:"choices"`
 	Usage   *Usage        `json:"usage,omitzero"`
 	Error   *ErrorBody    `json:"error,omitzero"`
+	// ServiceTier is the tier that serves the request.
+	ServiceTier string `json:"service_tier,omitzero"`
+	Sources
 }
 
 // ChunkChoice is the delta of one choice.

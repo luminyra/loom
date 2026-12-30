@@ -415,6 +415,10 @@ type Response struct {
 	// empty when the response named none. Encoders ignore it.
 	RawStop string
 	Usage   Usage
+	// Unseen counts the bytes of generated output that Parts leaves out:
+	// further choices, and the input of custom tools. A gateway that
+	// estimates the tokens of a response without Usage counts them too.
+	Unseen int
 }
 
 // Usage counts the tokens of one request in one convention for every
@@ -438,6 +442,16 @@ type Usage struct {
 	// WebSearches counts the searches of the provider's built-in web search
 	// tool, which providers bill per call.
 	WebSearches int64
+	// OtherCalls counts what providers bill apart from these tokens and
+	// searches: the calls of other hosted tools, such as image generation,
+	// code interpreter and file search in the Responses API, and the turns
+	// of another model, such as Anthropic's advisor.
+	OtherCalls int64
+	// ServiceTier is the processing tier the provider says it served the
+	// request at, in its own words, where the tier sets the price: OpenAI's
+	// and Gemini's service tier, and "fast" for Anthropic's fast mode. It is
+	// empty when the provider did not say.
+	ServiceTier string
 }
 
 // TotalInput returns all input tokens, cached or not.
@@ -446,5 +460,8 @@ func (u Usage) TotalInput() int64 { return u.Input + u.CacheRead + u.CacheWrite5
 // Total returns all input and output tokens.
 func (u Usage) Total() int64 { return u.TotalInput() + u.Output }
 
-// IsZero reports whether neither tokens nor searches were counted.
-func (u Usage) IsZero() bool { return u == Usage{} }
+// IsZero reports whether neither tokens nor calls were counted.
+func (u Usage) IsZero() bool {
+	u.ServiceTier = ""
+	return u == Usage{}
+}

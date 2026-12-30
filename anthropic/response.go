@@ -78,10 +78,40 @@ func encodeStop(s loom.StopReason) string {
 	return "end_turn"
 }
 
-func decodeUsage(u Usage) loom.Usage {
+// decodeUsage reads the usage of a whole response.
+func decodeUsage(u Usage) loom.Usage { return withIterations(messageUsage(u), u.Iterations) }
+
+// withIterations adds the model runs that the counts of the response leave
+// out: compactions, which cost what the response's model does, and as other
+// calls those of other models.
+func withIterations(out loom.Usage, runs []Iteration) loom.Usage {
+	for _, r := range runs {
+		switch r.Type {
+		case "message":
+		case "compaction":
+			c := messageUsage(Usage{InputTokens: r.InputTokens, CacheCreationInputTokens: r.CacheCreationInputTokens,
+				CacheReadInputTokens: r.CacheReadInputTokens, CacheCreation: r.CacheCreation, OutputTokens: r.OutputTokens})
+			out.Input += c.Input
+			out.CacheRead += c.CacheRead
+			out.CacheWrite5m += c.CacheWrite5m
+			out.CacheWrite1h += c.CacheWrite1h
+			out.Output += c.Output
+		default:
+			out.OtherCalls++
+		}
+	}
+	return out
+}
+
+// messageUsage reads the counts of a response without its iterations.
+func messageUsage(u Usage) loom.Usage {
 	out := loom.Usage{Input: u.InputTokens, CacheRead: u.CacheReadInputTokens, Output: u.OutputTokens}
+	out.ServiceTier = u.Speed
 	if s := u.ServerToolUse; s != nil {
 		out.WebSearches = s.WebSearchRequests
+		if s.WebSearchRequests+s.WebFetchRequests == 0 {
+			out.OtherCalls = s.CodeExecutionRequests // free beside the others
+		}
 	}
 	if c := u.CacheCreation; c != nil && c.Ephemeral5m+c.Ephemeral1h > 0 {
 		out.CacheWrite5m, out.CacheWrite1h = c.Ephemeral5m, c.Ephemeral1h

@@ -247,6 +247,7 @@ type Response struct {
 	Usage             *Usage             `json:"usage,omitzero"`
 	IncompleteDetails *IncompleteDetails `json:"incomplete_details,omitzero"`
 	Error             *ErrorBody         `json:"error,omitzero"`
+	ServiceTier       string             `json:"service_tier,omitzero"`
 }
 
 // IncompleteDetails says why a response is incomplete.
