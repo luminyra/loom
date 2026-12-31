@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+Released as `v0.8.0`.
+
 ### Added
 
 - `Usage.OtherCalls` counts what a provider bills beside tokens and web searches: hosted tools of the Responses API such as image generation, code interpreter and file search, Google Maps grounding, and runs of another model such as Anthropic's advisor. `Usage.ServiceTier` names the tier that served the request, with `fast` for Anthropic's fast mode.
