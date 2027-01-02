@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
+Released as `v0.9.0`.
+
 ### Added
 
 - `realtime.QwenLive`, the dialect `qwen-live`: the full-duplex Qwen-Audio-Live API of Alibaba Cloud Model Studio, with `qwen-audio-4-live`. The codec finds the model's turns in its continuous stream of audio and passes on speech alone. `Endpoint.BaseURL` is required.
