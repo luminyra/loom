@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -15,13 +16,14 @@ import (
 var OpenAI Dialect = openAI{}
 
 // Qwen is the Qwen-Omni realtime API of Alibaba Cloud Model Studio
-// (Bailian, DashScope), which speaks the OpenAI Realtime beta shape. Its
-// sessions cannot be resumed; it takes audio at 16 kHz and speaks at
-// 24 kHz.
+// (Bailian, DashScope), with models such as qwen3.8-omni-flash-realtime. It
+// speaks the OpenAI Realtime beta shape. Its sessions cannot be resumed; it
+// takes audio at 16 kHz and speaks at 24 kHz. Once the caller speaks over a
+// response, the codec drops the audio of it that still comes.
 var Qwen Dialect = openAI{qwen: true}
 
 // The default URLs of the two APIs. QwenURL is DashScope's international
-// (Singapore) region; the Beijing region is
+// (Singapore) region; the Beijing region, which has keys of its own, is
 // wss://dashscope.aliyuncs.com/api-ws/v1/realtime.
 const (
 	OpenAIURL = "wss://api.openai.com/v1/realtime"
@@ -97,6 +99,8 @@ type openAICodec struct {
 	// The decoder's state.
 	in, out strings.Builder
 	ready   bool
+	// Qwen: whether a response runs, and whether the caller spoke over it.
+	responding, cut bool
 }
 
 type openAITool struct {
@@ -180,9 +184,19 @@ func (c *openAICodec) Audio(pcm []byte) ([][]byte, error) {
 	return marshal(map[string]string{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(pcm)})
 }
 
-// AudioEnd sends nothing: the server's voice activity detection ends the
-// caller's turns.
-func (c *openAICodec) AudioEnd() ([][]byte, error) { return nil, nil }
+// qwenSilence is how much silence ends the caller's turn on Qwen, in
+// seconds.
+const qwenSilence = 2
+
+// AudioEnd sends nothing to OpenAI. Qwen's voice activity detection hears
+// the end of a turn in the silence that follows, which a muted caller does
+// not send: it gets some.
+func (c *openAICodec) AudioEnd() ([][]byte, error) {
+	if !c.qwen {
+		return nil, nil
+	}
+	return c.Audio(make([]byte, 2*qwenSilence*c.cfg.InputRate))
+}
 
 func (c *openAICodec) Text(text string, respond bool) ([][]byte, error) {
 	item := map[string]any{"type": "conversation.item.create", "item": map[string]any{
@@ -235,6 +249,9 @@ type openAIResponse struct {
 		OutputTokens       int64         `json:"output_tokens"`
 		InputTokenDetails  openAIDetails `json:"input_token_details"`
 		OutputTokenDetails openAIDetails `json:"output_token_details"`
+		// Qwen's names of the two.
+		InputTokensDetails  openAIDetails `json:"input_tokens_details"`
+		OutputTokensDetails openAIDetails `json:"output_tokens_details"`
 	} `json:"usage"`
 }
 
@@ -256,7 +273,12 @@ func (c *openAICodec) Decode(msg []byte) ([]Event, error) {
 			c.ready = true
 			evs = append(evs, Event{Kind: KindReady})
 		}
+	case "response.created":
+		c.responding, c.cut = true, false
 	case "response.output_audio.delta", "response.audio.delta":
+		if c.cut {
+			break
+		}
 		pcm, err := base64.StdEncoding.DecodeString(m.Delta)
 		if err != nil {
 			return nil, fmt.Errorf("realtime: %s audio: %w", c.name(), err)
@@ -293,13 +315,15 @@ func (c *openAICodec) Decode(msg []byte) ([]Event, error) {
 			evs = append(evs, Event{Kind: KindInputTranscript, Text: text, Final: true})
 		}
 	case "input_audio_buffer.speech_started":
+		c.cut = c.qwen && c.responding
 		evs = append(evs, Event{Kind: KindInterrupted})
 	case "response.function_call_arguments.done":
 		evs = append(evs, Event{Kind: KindToolCall, Call: &ToolCall{ID: m.CallID, Name: m.Name, Arguments: arguments([]byte(m.Arguments))}})
 	case "response.done":
+		c.responding, c.cut = false, false
 		if r := m.Response; r != nil && r.Usage != nil {
 			u := r.Usage
-			in, out := u.InputTokenDetails, u.OutputTokenDetails
+			in, out := cmp.Or(u.InputTokenDetails, u.InputTokensDetails), cmp.Or(u.OutputTokenDetails, u.OutputTokensDetails)
 			usage := Usage{OutputText: out.TextTokens, OutputAudio: out.AudioTokens, InputCached: in.CachedTokens}
 			if in.TextTokens+in.AudioTokens > 0 {
 				// The cached tokens are part of the text and audio counts;

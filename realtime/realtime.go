@@ -1,7 +1,8 @@
 // Package realtime translates the realtime voice APIs of LLM providers to
-// one provider-neutral model: the Gemini Live API, the OpenAI Realtime API
-// and the Qwen-Omni realtime API of Alibaba Cloud Model Studio (Bailian,
-// DashScope), which speaks the OpenAI beta shape.
+// one provider-neutral model: the Gemini Live API, the OpenAI Realtime API,
+// and two of Alibaba Cloud Model Studio (Bailian, DashScope): the Qwen-Omni
+// realtime API, which speaks the OpenAI beta shape, and the full-duplex
+// Qwen-Audio-Live API.
 //
 // A realtime session is one WebSocket on which the caller streams
 // microphone audio up and receives the model's speech, transcripts and tool
@@ -36,7 +37,7 @@ import (
 
 // Dialect is one provider's realtime API.
 type Dialect interface {
-	// Name is the dialect's name: gemini, openai or qwen.
+	// Name is the dialect's name: gemini, openai, qwen or qwen-live.
 	Name() string
 	// Capabilities says what the provider supports.
 	Capabilities() Capabilities
@@ -62,7 +63,8 @@ type Capabilities struct {
 // Endpoint is what a dialect builds the URL of a session from.
 type Endpoint struct {
 	// BaseURL replaces the provider's realtime URL, such as the Beijing
-	// region of DashScope or a test server; empty uses the default.
+	// region of DashScope or a test server; empty uses the default, which
+	// QwenLive does not have.
 	BaseURL string
 	// Model is the provider's model name.
 	Model string
@@ -121,14 +123,18 @@ type ToolCall struct {
 	Arguments json.RawMessage
 }
 
-// Usage counts the tokens of a session's turns. Input counts exclude
-// cached tokens, which InputCached counts.
+// Usage counts the tokens of a session's turns, or the time that a provider
+// bills instead. Input counts exclude cached tokens, which InputCached
+// counts.
 type Usage struct {
 	InputText   int64
 	InputAudio  int64
 	InputCached int64
 	OutputText  int64
 	OutputAudio int64
+	// Billed is the time of the session, for a provider that bills it
+	// (QwenLive).
+	Billed time.Duration
 }
 
 // Add returns the sum of u and o.
@@ -137,13 +143,14 @@ func (u Usage) Add(o Usage) Usage {
 		InputText: u.InputText + o.InputText, InputAudio: u.InputAudio + o.InputAudio,
 		InputCached: u.InputCached + o.InputCached,
 		OutputText:  u.OutputText + o.OutputText, OutputAudio: u.OutputAudio + o.OutputAudio,
+		Billed: u.Billed + o.Billed,
 	}
 }
 
-// IsZero reports whether no tokens were counted.
+// IsZero reports whether nothing was counted.
 func (u Usage) IsZero() bool { return u == Usage{} }
 
-// Total returns every token counted.
+// Total returns every token counted, without Billed.
 func (u Usage) Total() int64 {
 	return u.InputText + u.InputAudio + u.InputCached + u.OutputText + u.OutputAudio
 }
@@ -178,13 +185,15 @@ const (
 	KindToolCancel
 	// KindUsage: the tokens of a response, in Event.Usage, to add up. It
 	// comes before KindTurnDone, or before KindInterrupted for a response
-	// cut short.
+	// cut short. Time billed comes every few seconds instead.
 	KindUsage
 	// KindResumption: a handle to resume the session with, in
 	// Event.Handle, when Event.Resumable.
 	KindResumption
 	// KindGoAway: the provider will close the connection in
-	// Event.TimeLeft; reconnect, with the last resumption handle.
+	// Event.TimeLeft; reconnect, with the last resumption handle. Without
+	// TimeLeft the session may be over already and the connection left open:
+	// close it.
 	KindGoAway
 	// KindError: the provider reported an error, in Event.Err.
 	KindError
@@ -279,7 +288,7 @@ const DefaultInputRate = 16000
 const outputRate = 24000
 
 // Dialects returns the dialects of the package.
-func Dialects() []Dialect { return []Dialect{Gemini, OpenAI, Qwen} }
+func Dialects() []Dialect { return []Dialect{Gemini, OpenAI, Qwen, QwenLive} }
 
 // Lookup returns the dialect named name, ignoring case.
 func Lookup(name string) (Dialect, bool) {

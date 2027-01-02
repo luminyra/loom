@@ -358,10 +358,10 @@ func TestOpenAISetup(t *testing.T) {
 	if p := path(m, "session", "tools").([]any)[0].(map[string]any)["parameters"]; p == nil {
 		t.Fatal("a tool without parameters takes an empty object")
 	}
-	q, _ := Qwen.NewCodec(Config{Model: "qwen3-omni-flash-realtime", Voice: "Cherry"})
+	q, _ := Qwen.NewCodec(Config{Model: "qwen3.8-omni-flash-realtime", Voice: "Tina"})
 	msgs, _ = q.Setup()
 	m = decodeJSON(t, msgs[0])
-	if path(m, "session", "voice") != "Cherry" || path(m, "session", "input_audio_format") != "pcm16" || path(m, "session", "type") != nil {
+	if path(m, "session", "voice") != "Tina" || path(m, "session", "input_audio_format") != "pcm16" || path(m, "session", "type") != nil {
 		t.Fatalf("%s", msgs[0])
 	}
 }
@@ -386,6 +386,13 @@ func TestOpenAIEncode(t *testing.T) {
 	raw, _ = base64.StdEncoding.DecodeString(decodeJSON(t, msgs[0])["audio"].(string))
 	if len(raw) != 6 {
 		t.Fatal("qwen resampled 16 kHz")
+	}
+	// A muted caller's turn ends in silence, at the rate Qwen takes.
+	q, _ = Qwen.NewCodec(Config{Model: "m", InputRate: 48000})
+	msgs, _ = q.AudioEnd()
+	raw, _ = base64.StdEncoding.DecodeString(decodeJSON(t, msgs[0])["audio"].(string))
+	if want := 2 * qwenSilence * 16000; len(raw) < want-4 || len(raw) > want+4 || len(bytes.Trim(raw, "\x00")) != 0 {
+		t.Fatalf("%d bytes of silence", len(raw))
 	}
 	if msgs, _ = c.Text("hello", true); len(msgs) != 2 || decodeJSON(t, msgs[1])["type"] != "response.create" {
 		t.Fatalf("%q", msgs)
@@ -471,6 +478,70 @@ func TestOpenAIDecode(t *testing.T) {
 			t.Fatal("decoded bad audio")
 		}
 	}
+}
+
+// A call of qwen3.8-omni-flash-realtime, in the order its events come: the
+// user asks for something, the model calls a tool and then says so, and the
+// user speaks over it.
+func TestQwenCall(t *testing.T) {
+	c, _ := Qwen.NewCodec(Config{Model: "qwen3.8-omni-flash-realtime"})
+	audio := `{"type":"response.audio.delta","delta":"` + b64(pcm(1, 2)) + `"}`
+	var got []Event
+	play := func(want string, msgs ...string) {
+		t.Helper()
+		got = nil
+		for _, msg := range msgs {
+			evs, err := c.Decode([]byte(msg))
+			if err != nil {
+				t.Fatal(msg, err)
+			}
+			got = append(got, evs...)
+		}
+		if s := kinds(got); s != want {
+			t.Fatalf("got  %s\nwant %s", s, want)
+		}
+	}
+	play("ready", `{"type":"session.created"}`, `{"type":"session.updated"}`)
+	play("interrupted input_transcript input_transcript input_transcript!",
+		`{"type":"input_audio_buffer.speech_started"}`,
+		`{"type":"conversation.item.created"}`,
+		`{"type":"conversation.item.input_audio_transcription.delta","delta":"明天"}`,
+		`{"type":"conversation.item.input_audio_transcription.delta","delta":"开会"}`,
+		`{"type":"input_audio_buffer.speech_stopped"}`,
+		`{"type":"input_audio_buffer.committed"}`,
+		`{"type":"conversation.item.input_audio_transcription.completed","transcript":"明天开会。"}`)
+	if got[3].Text != "明天开会。" {
+		t.Errorf("transcript %q", got[3].Text)
+	}
+	play("tool_call usage turn_done",
+		`{"type":"response.created","response":{"id":"resp_1"}}`,
+		`{"type":"response.output_item.added"}`,
+		`{"type":"response.function_call_arguments.delta","delta":"{\"title\":"}`,
+		`{"type":"response.function_call_arguments.done","call_id":"call_1","name":"create_task","arguments":"{\"title\":\"开会\"}"}`,
+		`{"type":"response.output_item.done"}`,
+		`{"type":"response.done","response":{"id":"resp_1","status":"completed","usage":{"total_tokens":1221,"input_tokens":1162,"output_tokens":59,
+			"input_tokens_details":{"text_tokens":1113,"audio_tokens":49},"output_tokens_details":{"text_tokens":12,"audio_tokens":47}}}}`)
+	if call := got[0].Call; call.ID != "call_1" || call.Name != "create_task" || string(call.Arguments) != `{"title":"开会"}` {
+		t.Errorf("call %+v", call)
+	}
+	if got[1].Usage != (Usage{InputText: 1113, InputAudio: 49, OutputText: 12, OutputAudio: 47}) {
+		t.Errorf("usage %+v", got[1].Usage)
+	}
+	play("output_transcript audio output_transcript! turn_done",
+		`{"type":"response.created","response":{"id":"resp_2"}}`,
+		`{"type":"response.content_part.added"}`,
+		`{"type":"response.audio_transcript.delta","delta":"记好了"}`,
+		audio,
+		`{"type":"response.audio_transcript.done","transcript":"记好了"}`,
+		`{"type":"response.audio.done"}`,
+		`{"type":"response.done","response":{"id":"resp_2","status":"completed"}}`)
+	// What is left of a response that the user spoke over is not heard; the
+	// next one is.
+	play("audio interrupted turn_done audio",
+		`{"type":"response.created","response":{"id":"resp_3"}}`, audio,
+		`{"type":"input_audio_buffer.speech_started"}`, audio, audio,
+		`{"type":"response.done","response":{"id":"resp_3","status":"cancelled"}}`,
+		`{"type":"response.created","response":{"id":"resp_4"}}`, audio)
 }
 
 func TestArguments(t *testing.T) {

@@ -211,7 +211,7 @@ Claude models take different thinking settings, so the Anthropic encoder chooses
 
 ### Realtime voice
 
-The `realtime` package puts the realtime voice APIs behind one model: the Gemini Live API (`realtime.Gemini`), the OpenAI Realtime API (`realtime.OpenAI`) and the Qwen-Omni realtime API of Alibaba Cloud Model Studio (`realtime.Qwen`). A `Dialect` returns the WebSocket URL and headers of a session and a `Codec` for it. The codec turns what the caller wants (the session's model, voice, instructions and tools, 16-bit PCM from the microphone, a text turn, a prompt such as a greeting, the answer to a tool call) into the provider's messages, and the provider's messages into `Event` values: ready, audio, input and output transcripts (deltas, then a final text), interruption, turn done, tool calls and their cancellation, normalized `Usage` with text, audio and cached tokens apart, resumption handles, go-away notices and errors. The input is resampled to the provider's rate with `Resampler`; speech comes back at 24 kHz. Gemini sessions resume with the last handle as `Config.Resume`; `Capabilities` says which providers can.
+The `realtime` package puts the realtime voice APIs behind one model: the Gemini Live API (`realtime.Gemini`), the OpenAI Realtime API (`realtime.OpenAI`), the Qwen-Omni realtime API of Alibaba Cloud Model Studio (`realtime.Qwen`) and its full-duplex Qwen-Audio-Live API (`realtime.QwenLive`), which is served on a workspace's own address. A `Dialect` returns the WebSocket URL and headers of a session and a `Codec` for it. The codec turns what the caller wants (the session's model, voice, instructions and tools, 16-bit PCM from the microphone, a text turn, a prompt such as a greeting, the answer to a tool call) into the provider's messages, and the provider's messages into `Event` values: ready, audio, input and output transcripts (deltas, then a final text), interruption, turn done, tool calls and their cancellation, normalized `Usage` with text, audio and cached tokens apart, or the time billed, resumption handles, go-away notices and errors. The input is resampled to the provider's rate with `Resampler`; speech comes back at 24 kHz. Gemini sessions resume with the last handle as `Config.Resume`; `Capabilities` says which providers can.
 
 ```go
 d, _ := realtime.Lookup("gemini")
@@ -295,7 +295,7 @@ Each translation keeps what both dialects can express. The rest is dropped and r
 | Carry signatures | `Signature`, `ParseSignature` |
 | Repair tool histories | `PairToolCalls`, `InterruptedResult` |
 | Map errors | `Error`, `ErrorKind`, `KindOf`, `StatusOf` |
-| Realtime voice | `realtime.Dialect`, `realtime.Gemini`, `realtime.OpenAI`, `realtime.Qwen`, `realtime.Lookup`, `realtime.Codec`, `realtime.Config`, `realtime.Event`, `realtime.Usage`, `realtime.Resampler` |
+| Realtime voice | `realtime.Dialect`, `realtime.Gemini`, `realtime.OpenAI`, `realtime.Qwen`, `realtime.QwenLive`, `realtime.Lookup`, `realtime.Codec`, `realtime.Config`, `realtime.Event`, `realtime.Usage`, `realtime.Resampler` |
 | Compare errors | `ErrMalformed`, `ErrStateful`, `ErrLossy`, `LossError`, `Malformed` |
 
 ## Development

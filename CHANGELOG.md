@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `realtime.QwenLive`, the dialect `qwen-live`: the full-duplex Qwen-Audio-Live API of Alibaba Cloud Model Studio, with `qwen-audio-4-live`. The codec finds the model's turns in its continuous stream of audio and passes on speech alone. `Endpoint.BaseURL` is required.
+- `realtime.Usage.Billed` is the time of a session, for a provider that bills it instead of tokens.
+
+### Fixed
+
+- On Qwen, `realtime` counts audio tokens as audio: it read the names of the OpenAI usage details alone. It drops the audio of a response that the caller spoke over, and a pause of the input ends the caller's turn.
+
 ## [0.8.0] - 2026-12-31
 
 Released as `v0.8.0`.
